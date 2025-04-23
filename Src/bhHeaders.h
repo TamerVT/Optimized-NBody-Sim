@@ -42,8 +42,8 @@ void enqueue(struct quad* nd);
 void dequeue();
 bool queue_empty();
 
-struct linkedList* begin;
-struct linkedList* end;
+extern struct linkedList* begin;
+extern struct linkedList* end;
 
 struct quad* newNode(int data, double s, double x, double y);
 void newBody(struct quad* nd, struct point pos, double mass, double charge);

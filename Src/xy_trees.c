@@ -7,8 +7,12 @@
 */
 void xy_trees(struct quad* nd){
     FILE * f; 
-    f = fopen("/home/albes/Desktop/nodestd.txt", "w"); /* open the file for writing*/
-    printf("Writting...\n");
+    f = fopen("nodestd.txt", "w"); /* open the file for writing*/
+    if (f == NULL) {
+        printf("Error opening file!\n");
+        return;
+    }
+    printf("Writing...\n");
     /* write 10 lines of text into the file stream*/    
     fprintf(f, "N,X,Y,S\n");
     printdata(nd, f);

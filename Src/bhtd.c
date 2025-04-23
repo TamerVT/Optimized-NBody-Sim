@@ -7,6 +7,9 @@
 #include <stdbool.h>
 #include "bhHeaders.h"
 
+struct linkedList* begin;
+struct linkedList* end;
+
 /*
     Main function to run the program
 */

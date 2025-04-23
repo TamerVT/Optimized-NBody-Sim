@@ -3,8 +3,12 @@
 
 void xyt_data_particles(struct body* bodies, int* N_PARTICLES, double t){
     FILE * f; 
-    f = fopen("/home/albes/Desktop/bodiestd.txt", "w"); /* open the file for writing*/
-    printf("Writting...\n");
+    f = fopen("bodiestd.txt", "w"); /* open the file for writing*/
+    if (f == NULL) {
+        printf("Error opening file!\n");
+        return;
+    }
+    printf("Writing...\n");
     /* write 10 lines of text into the file stream*/    
     fprintf(f, "N,X,Y,M,C,T\n");
 

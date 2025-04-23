@@ -16,11 +16,13 @@ void levelorder_force(struct quad* n, struct body* bodies, struct point *Forces,
     for(int i=0; i<*N_PARTICLES; i++){ // For all particles loop
     while (!queue_empty()) // While the queue has elements to be accessed
     {
-    
+        printf("Body is %i\n", i);
         curr = begin->data; // Save at current node the begining of the queue ( FIFO )
         dequeue(); // Delete the node begin is pointing at so it moves to the next pointer
 
+        if(curr->b != NULL) {
         // if(curr->data==i){dequeue(); break;}
+        // printf("pointers are: %p, %p, %p, %p, %p\n", &bodies[i].pos, &curr->b->pos, d, curr, curr->b);
         difference(&bodies[i].pos, &curr->b->pos, d); // Find vector component between i-th Body and the Pseudobody curr is pointing at
         m = mag(d); // Magnitude of said vector for Force calculation
 
@@ -36,6 +38,7 @@ void levelorder_force(struct quad* n, struct body* bodies, struct point *Forces,
             dequeue(); // Dequeue Node 
 
         }
+    }
         
         if(curr!=NULL){ // If Curr is not NULL the this node is pointing at has children to be added
             if (curr->NE)
