@@ -52,3 +52,7 @@ Mkfile.old
 dkms.conf
 
 *.txt
+
+/Src/td
+/Src/bh
+/Src/bhalgol

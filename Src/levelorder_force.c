@@ -22,7 +22,7 @@ void levelorder_force(struct quad* n, struct body* bodies, struct point *Forces,
 
         if(curr->b != NULL) {
         // if(curr->data==i){dequeue(); break;}
-        // printf("pointers are: %p, %p, %p, %p, %p\n", &bodies[i].pos, &curr->b->pos, d, curr, curr->b);
+        //printf("pointers are: %p, %p, %p, %p, %p\n", &bodies[i].pos, &curr->b->pos, d, curr, curr->b);
         difference(&bodies[i].pos, &curr->b->pos, d); // Find vector component between i-th Body and the Pseudobody curr is pointing at
         m = mag(d); // Magnitude of said vector for Force calculation
 
