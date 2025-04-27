@@ -2,6 +2,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <stdbool.h>
+#include <assert.h>
 
 #define THETA 0.5
 #define G     6.67408e-11          /* m^3 kg⁻¹ s⁻² */
@@ -35,9 +37,19 @@ static void force(double m1, double x1, double y1,
 {
     double r   = distance(x1, y1, x2, y2);
     double f   = G * m1 * m2 / (r * r + 1e-9);   /* softening */
-    double ang = atan2(y2 - y1, x2 - x1);
-    *fx += cos(ang) * f;
-    *fy += sin(ang) * f;
+    double dx = x2 - x1;
+    double dy = y2 - y1;
+
+
+    // Normalize the distance vector components
+    double nx = dx / r;
+    double ny = dy / r;
+
+
+    // Add force contributions
+    *fx += nx * f;
+    *fy += ny * f;
+
 }
 
 /* quadrant index: 0-NW, 1-NE, 2-SE, 3-SW */
@@ -82,9 +94,9 @@ void quad_insert(Node *r, double x, double y, double m)
     }
 
     /* internal or leaf: update COM and recurse into correct child          */
-    if (r->child[0] == NULL) {            /* leaf: split first time          */
-        double bx[4];
+    if (r->child[0] == NULL && r->child[1] == NULL && r->child[2] == NULL && r->child[3] == NULL) {            /* leaf: split first time          */
         int oldq = quadrant(r->bbox, r->com[0], r->com[1]);
+        double bx[4];
         quad_bbox(r->bbox, oldq, bx);
         r->child[oldq]       = new_node();
         for (int i = 0; i < 4; ++i) r->child[oldq]->bbox[i] = bx[i];
@@ -116,12 +128,90 @@ void compute_force(Node *r, double x, double y, double m, double *fx, double *fy
     double size = r->bbox[1] - r->bbox[0];
     double dist = distance(x, y, r->com[0], r->com[1]);
 
-    if (size / dist < THETA || r->child[0] == NULL) {
+    // printf("size/dist = %lf, THETA = %lf\n", size / dist, THETA);
+
+    if (size / dist < THETA || (r->child[0] == NULL && r->child[1] == NULL &&
+                                r->child[2] == NULL && r->child[3] == NULL)) {
         force(m, x, y, r->mass, r->com[0], r->com[1], fx, fy);
     } else {
         for (int i = 0; i < 4; ++i)
             if (r->child[i]) compute_force(r->child[i], x, y, m, fx, fy);
     }
+}
+
+
+/* Helper function to check if a node is a leaf */
+static bool is_leaf(const Node *node) {
+    for (int i = 0; i < 4; ++i) {
+        if (node->child[i] != NULL) {
+            return false; // If any child exists, it's not a leaf
+        }
+    }
+    return true;
+}
+
+/* Depth-First Search to verify the tree structure */
+static bool verify_tree(const Node *node, const Body *bodies, int n_bodies, bool *visited) {
+    if (node == NULL) {
+        return true; // Null nodes are valid
+    }
+
+    bool valid = true; // Track the validity of the current subtree
+
+    if (is_leaf(node)) {
+        // Check if this leaf node corresponds to a body
+        // printf("T: x: %lf, y: %lf, m: %lf\n", node->com[0], node->com[1], node->mass);
+        bool found = false;
+        for (int i = 0; i < n_bodies; ++i) {
+            if (!visited[i] &&
+                fabs(node->com[0] - bodies[i].x) < 1e-9 &&
+                fabs(node->com[1] - bodies[i].y) < 1e-9 &&
+                fabs(node->mass - bodies[i].m) < 1e-9) {
+                visited[i] = true; // Mark this body as visited
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            printf("Error: Leaf node at (%lf, %lf) with mass %lf does not match any body.\n",
+                   node->com[0], node->com[1], node->mass);
+            valid = false; // Mark this subtree as invalid
+        }
+    }
+
+    // Recursively check all children
+    for (int i = 0; i < 4; ++i) {
+        if (!verify_tree(node->child[i], bodies, n_bodies, visited)) {
+            valid = false; // If any child is invalid, mark this subtree as invalid
+        }
+    }
+
+    return valid;
+}
+
+/* Wrapper function to verify the tree */
+bool check_tree(const Node *root, const Body *bodies, int n_bodies) {
+    bool *visited = calloc(n_bodies, sizeof(bool)); // Track visited bodies
+    if (!visited) {
+        fprintf(stderr, "Error: Memory allocation failed.\n");
+        return false;
+    }
+
+    bool result = verify_tree(root, bodies, n_bodies, visited);
+
+    // Check if all bodies were visited
+    for (int i = 0; i < n_bodies; ++i) {
+        if (!visited[i]) {
+            printf("Error: Body at (%lf, %lf) with mass %lf is not included in the tree.\n",
+                   bodies[i].x, bodies[i].y, bodies[i].m);
+            result = false;
+        }
+    }
+
+    printf("Tree verification %s\n", result ? "succeeded" : "failed");
+
+    free(visited);
+    return result;
 }
 
 /* ------------------------------- driver ---------------------------------- */
@@ -173,6 +263,9 @@ int main(void)
     root1->bbox[2] = 0.0; root1->bbox[3] = 1.0;
     for (int i = 0; i < n_bodies1; ++i)
         quad_insert(root1, bodies1[i].x, bodies1[i].y, bodies1[i].m);
+    
+    check_tree(root1, bodies1, n_bodies1);
+
     for (int i = 0; i < n_bodies1; ++i) {
         double fx = 0.0, fy = 0.0;
         compute_force(root1, bodies1[i].x, bodies1[i].y, bodies1[i].m, &fx, &fy);
@@ -186,6 +279,11 @@ int main(void)
     root2->bbox[2] = 0.0; root2->bbox[3] = 1.0;
     for (int i = 0; i < n_bodies2; ++i)
         quad_insert(root2, bodies2[i].x, bodies2[i].y, bodies2[i].m);
+
+
+    check_tree(root2, bodies2, n_bodies2);
+
+
     for (int i = 0; i < n_bodies2; ++i) {
         double fx = 0.0, fy = 0.0;
         compute_force(root2, bodies2[i].x, bodies2[i].y, bodies2[i].m, &fx, &fy);
@@ -197,8 +295,16 @@ int main(void)
     Node *root3 = new_node();
     root3->bbox[0] = 0.0; root3->bbox[1] = 1.0;
     root3->bbox[2] = 0.0; root3->bbox[3] = 1.0;
-    for (int i = 0; i < n_bodies3; ++i)
+    for (int i = 0; i < n_bodies3; ++i) {
         quad_insert(root3, bodies3[i].x, bodies3[i].y, bodies3[i].m);
+    }
+
+
+check_tree(root3, bodies3, n_bodies3);
+
+
+
+
     for (int i = 0; i < n_bodies3; ++i) {
         double fx = 0.0, fy = 0.0;
         compute_force(root3, bodies3[i].x, bodies3[i].y, bodies3[i].m, &fx, &fy);
