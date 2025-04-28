@@ -56,3 +56,7 @@ dkms.conf
 /Src/td
 /Src/bh
 /Src/bhalgol
+
+BH/BH
+BH/BH_Polar
+BH/ExactForces

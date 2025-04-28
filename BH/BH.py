@@ -92,7 +92,7 @@ def compute_force(root, x, y, m):
     size = root.bbox[1] - root.bbox[0]
     dist = distance(x, y, *root.com)
 
-    if root.child[0] is None or size / dist < THETA:
+    if all(child is None for child in root.child) or size / dist < THETA:
         return pair_force(m, x, y, root.mass, *root.com)
 
     fx = fy = 0.0
@@ -106,7 +106,7 @@ def compute_force(root, x, y, m):
 
 # ------------------------------ demo ------------------------------- #
 if __name__ == "__main__":
-    
+
     # --- Test 1: Square-corner quartet -------------------------
     bodies1 = [
         {"m": 1.0, "x": 0.0, "y": 0.0},
