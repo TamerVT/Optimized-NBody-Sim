@@ -224,12 +224,14 @@ void fill_space(Body *bodies, int num_bodies) {
         bodies[i].r = (double)rand() / RAND_MAX;
         bodies[i].theta = (double)rand() / RAND_MAX;
         bodies[i].phi = (double)rand() / RAND_MAX;
+
+
     }
 }
 
 void fill_space_cartesian(Body_cartesian *bodies, int num_bodies) {
     for (int i = 0; i < num_bodies; i++) {
-        bodies[i].m = (double)rand() / RAND_MAX;
+        bodies[i].m = (double)rand() / 999999; // TODO: Implement a more realistic mass distribution
         bodies[i].x = (double)rand() / RAND_MAX;
         bodies[i].y = (double)rand() / RAND_MAX;
         bodies[i].z = (double)rand() / RAND_MAX;

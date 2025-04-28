@@ -30,6 +30,7 @@
 #include "body.h"
 #include "bh.h"
 
+typedef void (*BarnesHutFunc)(const Body_cartesian *, int , double *, double *, double *);
 
 
 void run_cycles(int num_cycles) {
@@ -40,7 +41,7 @@ void run_cycles(int num_cycles) {
     }
 }
 
-void comp(Body_cartesian *bodies, int num_bodies, double *fx, double *fy, double *fz) {
+void comp(const Body_cartesian *bodies, int num_bodies, double *fx, double *fy, double *fz) {
     calculate_forces(bodies, num_bodies, fx, fy, fz);
 }
 
@@ -48,18 +49,19 @@ void comp(Body_cartesian *bodies, int num_bodies, double *fx, double *fy, double
  * Test function
  */
 
-void test(void (*func_a)(Body_cartesian *bodies, int n, double *fx, double *fy, double *fz), void (*func_b)(Body_cartesian *bodies, int n, double *fx, double *fy, double *fz), Body_cartesian *bodies, int n) {
+int test(void (*func_a)(const Body_cartesian *bodies, int n, double *fx, double *fy, double *fz), void (*func_b)(const Body_cartesian *bodies, int n, double *fx, double *fy, double *fz), Body_cartesian *bodies, int n) {
 
-    double *fx_a = malloc(n * sizeof(double));
-    double *fy_a = malloc(n * sizeof(double));
-    double *fz_a = malloc(n * sizeof(double));
-    double *fx_b = malloc(n * sizeof(double));
-    double *fy_b = malloc(n * sizeof(double));
-    double *fz_b = malloc(n * sizeof(double));
+    double *fx_a = calloc(n, sizeof(double));
+    double *fy_a = calloc(n, sizeof(double));
+    double *fz_a = calloc(n, sizeof(double));
+    double *fx_b = calloc(n, sizeof(double));
+    double *fy_b = calloc(n, sizeof(double));
+    double *fz_b = calloc(n, sizeof(double));
 
     func_a(bodies, n, fx_a, fy_a, fz_a);
     func_b(bodies, n, fx_b, fy_b, fz_b);
 
+    int return_code = 0;
     // calculate differences
     for (int i = 0; i < n; i++) {
         double diff_x = fx_a[i] - fx_b[i];
@@ -68,15 +70,15 @@ void test(void (*func_a)(Body_cartesian *bodies, int n, double *fx, double *fy, 
 
         if (diff_x > 1e-6 || diff_x < -1e-6) {
             printf("Error at %d %d: %lf != %lf\n", i, 0, fx_a[i], fx_b[i]);
-            return;
+            return_code = 1;
         }
         if (diff_y > 1e-6 || diff_y < -1e-6) {
             printf("Error at %d %d: %lf != %lf\n", i, 1, fy_a[i], fy_b[i]);
-            return;
+            return_code = 1;
         }
         if (diff_z > 1e-6 || diff_z < -1e-6) {
             printf("Error at %d %d: %lf != %lf\n", i, 2, fz_a[i], fz_b[i]);
-            return;
+            return_code = 1;
         }
     }
 
@@ -86,13 +88,16 @@ void test(void (*func_a)(Body_cartesian *bodies, int n, double *fx, double *fy, 
     free(fx_b);
     free(fy_b);
     free(fz_b);
+    return return_code;
 }
+
+
 
 /*
  * Timing function based on the TimeStep Counter of the CPU.
  */
 #ifdef __x86_64__
-double rdtsc(Body_cartesian *bodies, int num_bodies) {
+double rdtsc(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, double *fx, double *fy, double *fz) {
   int i, num_runs;
   myInt64 cycles;
   myInt64 start;
@@ -108,7 +113,7 @@ double rdtsc(Body_cartesian *bodies, int num_bodies) {
   while (num_runs < (1 << 14)) {
     start = start_tsc();
     for (i = 0; i < num_runs; ++i) {
-      compute(A, B, C, n);
+      func(bodies, num_bodies, fx, fy, fz);
     }
     cycles = stop_tsc(start);
 
@@ -121,7 +126,7 @@ double rdtsc(Body_cartesian *bodies, int num_bodies) {
 
   start = start_tsc();
   for (i = 0; i < num_runs; ++i) {
-    compute(A, B, C, n);
+    func(bodies, num_bodies, fx, fy, fz);
   }
 
   cycles = stop_tsc(start) / num_runs;
@@ -130,7 +135,7 @@ double rdtsc(Body_cartesian *bodies, int num_bodies) {
 #endif
 
 #ifdef __aarch64__
-double rdvct(Body_cartesian *bodies, int num_bodies, double *fx, double *fy, double *fz) {
+double rdvct(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, double *fx, double *fy, double *fz) {
   int i, num_runs;
   TIMESTAMP cycles;
   TIMESTAMP start;
@@ -146,7 +151,7 @@ double rdvct(Body_cartesian *bodies, int num_bodies, double *fx, double *fy, dou
   while (num_runs < (1 << 14)) {
     start = start_vct();
     for (i = 0; i < num_runs; ++i) {
-      comp(bodies, num_bodies, fx, fy, fz);
+      func(bodies, num_bodies, fx, fy, fz);
     }
     cycles = stop_vct(start);
 
@@ -167,7 +172,7 @@ double rdvct(Body_cartesian *bodies, int num_bodies, double *fx, double *fy, dou
 }
 
 #ifdef PMU
-double rdpmu(Body_cartesian *bodies, int num_bodies, double *fx, double *fy, double *fz) {
+double rdpmu(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, double *fx, double *fy, double *fz) {
   kperf_init();
   int i, num_runs;
   struct performance_counters startperf, endperf;
@@ -183,7 +188,7 @@ double rdpmu(Body_cartesian *bodies, int num_bodies, double *fx, double *fy, dou
   while (num_runs < (1 << 14)) {
     startperf = kperf_get_counters();
     for (i = 0; i < num_runs; ++i) {
-      comp(bodies, num_bodies, fx, fy, fz);
+      func(bodies, num_bodies, fx, fy, fz);
     }
     endperf = kperf_get_counters();
     double cycles = endperf.cycles - startperf.cycles;
@@ -196,7 +201,7 @@ double rdpmu(Body_cartesian *bodies, int num_bodies, double *fx, double *fy, dou
 
   startperf = kperf_get_counters();
   for (i = 0; i < num_runs; ++i) {
-    comp(bodies, num_bodies, fx, fy, fz);
+      func(bodies, num_bodies, fx, fy, fz);
   }
 
   endperf = kperf_get_counters();
@@ -207,7 +212,7 @@ double rdpmu(Body_cartesian *bodies, int num_bodies, double *fx, double *fy, dou
 
 #endif
 
-double c_clock(Body_cartesian *bodies, int num_bodies, double *fx, double *fy, double *fz) {
+double c_clock(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, double *fx, double *fy, double *fz) {
   int i, num_runs;
   double cycles;
   clock_t start, end;
@@ -217,7 +222,7 @@ double c_clock(Body_cartesian *bodies, int num_bodies, double *fx, double *fy, d
   while (num_runs < (1 << 14)) {
     start = clock();
     for (i = 0; i < num_runs; ++i) {
-      comp(bodies, num_bodies, fx, fy, fz);
+        func(bodies, num_bodies, fx, fy, fz);
     }
     end = clock();
 
@@ -234,7 +239,7 @@ double c_clock(Body_cartesian *bodies, int num_bodies, double *fx, double *fy, d
 
   start = clock();
   for (i = 0; i < num_runs; ++i) {
-    comp(bodies, num_bodies, fx, fy, fz);
+      func(bodies, num_bodies, fx, fy, fz);
   }
   end = clock();
 
@@ -242,7 +247,7 @@ double c_clock(Body_cartesian *bodies, int num_bodies, double *fx, double *fy, d
 }
 
 #ifndef WIN32
-double timeofday(Body_cartesian *bodies, int num_bodies, double *fx, double *fy, double *fz) {
+double timeofday(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, double *fx, double *fy, double *fz) {
   int i, num_runs;
   double cycles;
   struct timeval start, end;
@@ -252,7 +257,7 @@ double timeofday(Body_cartesian *bodies, int num_bodies, double *fx, double *fy,
   while (num_runs < (1 << 14)) {
     gettimeofday(&start, NULL);
     for (i = 0; i < num_runs; ++i) {
-      comp(bodies, num_bodies, fx, fy, fz);
+        func(bodies, num_bodies, fx, fy, fz);
     }
     gettimeofday(&end, NULL);
 
@@ -269,7 +274,7 @@ double timeofday(Body_cartesian *bodies, int num_bodies, double *fx, double *fy,
 
   gettimeofday(&start, NULL);
   for (i = 0; i < num_runs; ++i) {
-    comp(bodies, num_bodies, fx, fy, fz);
+      func(bodies, num_bodies, fx, fy, fz);
   }
   gettimeofday(&end, NULL);
 
@@ -280,7 +285,7 @@ double timeofday(Body_cartesian *bodies, int num_bodies, double *fx, double *fy,
 
 #else
 
-double gettickcount(Body_cartesian *bodies, int num_bodies, double *fx, double *fy, double *fz) {
+double gettickcount(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, double *fx, double *fy, double *fz) {
   int i, num_runs;
   double cycles, start, end;
 
@@ -289,7 +294,7 @@ double gettickcount(Body_cartesian *bodies, int num_bodies, double *fx, double *
   while (num_runs < (1 << 14)) {
     start = (double)GetTickCount();
     for (i = 0; i < num_runs; ++i) {
-      comp(bodies, num_bodies, fx, fy, fz);
+        func(bodies, num_bodies, fx, fy, fz);
     }
     end = (double)GetTickCount();
 
@@ -306,14 +311,14 @@ double gettickcount(Body_cartesian *bodies, int num_bodies, double *fx, double *
 
   start = (double)GetTickCount();
   for (i = 0; i < num_runs; ++i) {
-    comp(bodies, num_bodies, fx, fy, fz);
+      func(bodies, num_bodies, fx, fy, fz);
   }
   end = (double)GetTickCount();
 
   return (end - start) / num_runs;
 }
 
-double queryperfcounter(Body_cartesian *bodies, int num_bodies, LARGE_INTEGER f, double *fx, double *fy, double *fz) {
+double queryperfcounter(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, LARGE_INTEGER f, double *fx, double *fy, double *fz) {
   int i, num_runs;
   double cycles;
   LARGE_INTEGER start, end;
@@ -323,7 +328,7 @@ double queryperfcounter(Body_cartesian *bodies, int num_bodies, LARGE_INTEGER f,
   while (num_runs < (1 << 14)) {
     QueryPerformanceCounter(&start);
     for (i = 0; i < num_runs; ++i) {
-      comp(bodies, num_bodies, fx, fy, fz);
+        func(bodies, num_bodies, fx, fy, fz);
     }
     QueryPerformanceCounter(&end);
 
@@ -340,7 +345,7 @@ double queryperfcounter(Body_cartesian *bodies, int num_bodies, LARGE_INTEGER f,
 
   QueryPerformanceCounter(&start);
   for (i = 0; i < num_runs; ++i) {
-    comp(bodies, num_bodies, fx, fy, fz);
+      func(bodies, num_bodies, fx, fy, fz);
   }
   QueryPerformanceCounter(&end);
 
@@ -348,6 +353,69 @@ double queryperfcounter(Body_cartesian *bodies, int num_bodies, LARGE_INTEGER f,
 }
 
 #endif
+
+
+long long run_benchmark(BarnesHutFunc func, const Body_cartesian *bodies, int n, double *fx, double *fy, double *fz) {
+    long long cycles = 0;
+    #ifdef __x86_64__
+      double r = rdtsc(func, bodies, n, fx, fy, fz);
+      // printf("RDTSC instruction:\n %lf cycles measured => %lf seconds, assuming "
+      //        "frequency is %lf MHz. (change in source file if different)\n\n",
+      //        r, r / (FREQUENCY), (FREQUENCY) / 1e6);
+      cycles = ceil(r);
+    #endif
+
+    #ifdef __aarch64__
+    #ifndef PMU
+      double v = rdvct(func,bodies, n, fx, fy, fz);
+      // printf("VCT instruction:\n %lf cycles measured => %lf seconds, assuming "
+      //        "frequency of the VCT clock is %lf MHz. \n\n",
+      //        v, v / (FREQUENCY), (FREQUENCY) / 1e6);
+      cycles = ceil(v);
+    #endif
+
+    #ifdef PMU
+      // This requires sudo on macOS
+      double p = rdpmu(func, bodies, n, fx, fy, fz);
+      // printf("PMU instruction:\n %lf cycles measured => %lf seconds, assuming "
+      //        "frequency is %lf MHz. (change in source file if different)\n\n",
+      //        p, p / (FREQUENCY), (FREQUENCY) / 1e6);
+      cycles = ceil(p);
+    #endif
+
+    #endif
+
+      // double c = c_clock(bodies, n);
+      // printf("C clock() function:\n %lf cycles measured. On some systems, this "
+      //        "number seems to be actually computed from a timer in seconds then "
+      //        "transformed into clock ticks using the variable CLOCKS_PER_SEC. "
+      //        "Unfortunately, it appears that CLOCKS_PER_SEC is sometimes set "
+      //        "improperly. (According to this variable, your computer should be "
+      //        "running at %lf MHz). In any case, dividing by this value should give "
+      //        "a correct timing: %lf seconds. \n\n",
+      //        c, (double)CLOCKS_PER_SEC / 1e6, c / CLOCKS_PER_SEC);
+
+    #ifndef WIN32
+      double t = timeofday(func, bodies, n, fx, fy, fz);
+      // printf("C gettimeofday() function:\n %lf seconds measured\n\n", t);
+    #else
+      LARGE_INTEGER f;
+      double t = gettickcount(func, bodies, n, fx, fy, fz);
+      // printf("Windows getTickCount() function:\n %lf milliseconds measured\n\n", t);
+
+      QueryPerformanceFrequency((LARGE_INTEGER *)&f);
+
+      double p = queryperfcounter(bodies, n, f, fx, fy, fz);
+      // printf("Windows QueryPerformanceCounter() function:\n %lf cycles measured => "
+      //        "%lf seconds, with reported CPU frequency %lf MHz\n\n",
+      //        p, p / f.QuadPart, (double)f.QuadPart / 1000);
+    #endif
+
+    return cycles;
+
+}
+
+
 
 int main(int argc, char **argv) {
   if (argc != 2) {
@@ -361,73 +429,57 @@ int main(int argc, char **argv) {
 
   fill_space_cartesian(bodies, n);
 
-  test(&comp, &comp, bodies, n);
+  // list of functions to compare
+  // first is reference
+
+  BarnesHutFunc functions[] = {
+      &calculate_forces,
+      &calculate_forces,
+      &calculate_forces,
+      &calculate_forces,
+
+  };
+
+  // names of functions
+  char *names[] = {
+      "calculate_forces1",
+      "calculate_forces2",
+      "calculate_forces3",
+      "calculate_forces4",
+
+  };
+
+  int num_functions = sizeof(functions) / sizeof(functions[0]);
+
+  // always compare versus first function
+  for (int i = 1; i < num_functions; i++) {
+      if (test(functions[0], functions[i], bodies, n)) {
+          printf("Function %s is invalid.\n", names[i]);
+      }
+  }
 
   double *fx = (double *)malloc(n * sizeof(double));
   double *fy = (double *)malloc(n * sizeof(double));
   double *fz = (double *)malloc(n * sizeof(double));
 
-  long long cycles = 0;
+  long long cycles_func[num_functions];
 
-#ifdef __x86_64__
-  double r = rdtsc(bodies, n, fx, fy, fz);
-  printf("RDTSC instruction:\n %lf cycles measured => %lf seconds, assuming "
-         "frequency is %lf MHz. (change in source file if different)\n\n",
-         r, r / (FREQUENCY), (FREQUENCY) / 1e6);
-  cycles = ceil(r);
-#endif
+  for (int i = 0; i < num_functions; i++) {
+      long long cycles = run_benchmark(functions[i], bodies, n, fx, fy, fz);
+      cycles_func[i] = cycles;
+      printf("Function %s: ", names[i]);
+      printf("cycles: %llu\n", cycles);
+      if (i > 0) {
+          double speedup = (double)cycles_func[0] / cycles_func[i];
+          printf("\tspeedup: %.2f\n", speedup);
+      }
+  }
 
-#ifdef __aarch64__
-#ifndef PMU
-  double v = rdvct(bodies, n, fx, fy, fz);
-  printf("VCT instruction:\n %lf cycles measured => %lf seconds, assuming "
-         "frequency of the VCT clock is %lf MHz. \n\n",
-         v, v / (FREQUENCY), (FREQUENCY) / 1e6);
-  cycles = ceil(v);
-#endif
 
-#ifdef PMU
-  // This requires sudo on macOS
-  double p = rdpmu(bodies, n, fx, fy, fz);
-  printf("PMU instruction:\n %lf cycles measured => %lf seconds, assuming "
-         "frequency is %lf MHz. (change in source file if different)\n\n",
-         p, p / (FREQUENCY), (FREQUENCY) / 1e6);
-  cycles = ceil(p);
-#endif
-
-#endif
-
-  // double c = c_clock(bodies, n);
-  // printf("C clock() function:\n %lf cycles measured. On some systems, this "
-  //        "number seems to be actually computed from a timer in seconds then "
-  //        "transformed into clock ticks using the variable CLOCKS_PER_SEC. "
-  //        "Unfortunately, it appears that CLOCKS_PER_SEC is sometimes set "
-  //        "improperly. (According to this variable, your computer should be "
-  //        "running at %lf MHz). In any case, dividing by this value should give "
-  //        "a correct timing: %lf seconds. \n\n",
-  //        c, (double)CLOCKS_PER_SEC / 1e6, c / CLOCKS_PER_SEC);
-
-#ifndef WIN32
-  double t = timeofday(bodies, n, fx, fy, fz);
-  printf("C gettimeofday() function:\n %lf seconds measured\n\n", t);
-#else
-  LARGE_INTEGER f;
-  double t = gettickcount(bodies, n, fx, fy, fz);
-  printf("Windows getTickCount() function:\n %lf milliseconds measured\n\n", t);
-
-  QueryPerformanceFrequency((LARGE_INTEGER *)&f);
-
-  double p = queryperfcounter(bodies, n, f, fx, fy, fz);
-  printf("Windows QueryPerformanceCounter() function:\n %lf cycles measured => "
-         "%lf seconds, with reported CPU frequency %lf MHz\n\n",
-         p, p / f.QuadPart, (double)f.QuadPart / 1000);
-#endif
 
     free(fx);
     free(fy);
     free(fz);
-
-    printf("cycles: %llu\n", cycles);
 
   return 0;
 }
