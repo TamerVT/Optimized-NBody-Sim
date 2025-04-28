@@ -9,7 +9,7 @@ typedef struct {
 typedef struct {
     double m;     /* mass */
     double x, y, z;  /* position */
-    double vx, vy;/* velocity (unused here) */
+    //double vx, vy;/* velocity (unused here) */
 } Body_cartesian;
 
 #endif // BODY_H

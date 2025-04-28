@@ -3,12 +3,33 @@ cmake_minimum_required(VERSION 3.10)
 # Set the project name and version
 project(PolarBarnesHut VERSION 1.0)
 
+
+# Set a default build type if none was specified
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Choose the type of build (Release or Debug)" FORCE)
+endif()
+
+# Add compile options for all targets
+add_compile_options("$<$<CONFIG:Debug>:-g>")
+add_compile_options("$<$<CONFIG:Release>:-O3;-march=native>")
+
+add_compile_options(-Wall -Wextra)
+
+message(STATUS "Build type: ${CMAKE_BUILD_TYPE}")
+
 # Specify the C standard
-set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED True)
 
+if(APPLE)
+    # Add the include directory for SIMDe headers
+    include_directories(/opt/homebrew/include)
+endif()
+
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 # Add the executable
-add_executable(PolarBarnesHut main.c bh.c)
+add_executable(PolarBarnesHut main.c bh.c bh_simde.c)
 
 # Include directories
 target_include_directories(PolarBarnesHut PRIVATE ${PROJECT_SOURCE_DIR})

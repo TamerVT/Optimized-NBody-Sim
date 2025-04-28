@@ -253,20 +253,20 @@ static uint64_t (*kperf_ticks_to_ns)(uint64_t ticks);
 /// CPU ticks frequency (mach_absolute_time).
 static uint64_t (*kperf_tick_frequency)(void);
 
-/// Get lightweight PET mode (not in kperf.framework).
-static int kperf_lightweight_pet_get(uint32_t *enabled)
-{
-    if (!enabled)
-        return -1;
-    size_t size = 4;
-    return sysctlbyname("kperf.lightweight_pet", enabled, &size, NULL, 0);
-}
+// /// Get lightweight PET mode (not in kperf.framework).
+// static int kperf_lightweight_pet_get(uint32_t *enabled)
+// {
+//     if (!enabled)
+//         return -1;
+//     size_t size = 4;
+//     return sysctlbyname("kperf.lightweight_pet", enabled, &size, NULL, 0);
+// }
 
 /// Set lightweight PET mode (not in kperf.framework).
-static int kperf_lightweight_pet_set(uint32_t enabled)
-{
-    return sysctlbyname("kperf.lightweight_pet", NULL, NULL, &enabled, 4);
-}
+// static int kperf_lightweight_pet_set(uint32_t enabled)
+// {
+//     return sysctlbyname("kperf.lightweight_pet", NULL, NULL, &enabled, 4);
+// }
 
 // -----------------------------------------------------------------------------
 // <kperfdata.framework> header (reverse engineered)
@@ -751,11 +751,11 @@ typedef struct
 
 /// Clean up trace buffers and reset ktrace/kdebug/kperf.
 /// @return 0 on success.
-static int kdebug_reset(void)
-{
-    int mib[3] = {CTL_KERN, KERN_KDEBUG, KERN_KDREMOVE};
-    return sysctl(mib, 3, NULL, NULL, NULL, 0);
-}
+// static int kdebug_reset(void)
+// {
+//     int mib[3] = {CTL_KERN, KERN_KDEBUG, KERN_KDREMOVE};
+//     return sysctl(mib, 3, NULL, NULL, NULL, 0);
+// }
 
 /// Disable and reinitialize the trace buffers.
 /// @return 0 on success.
@@ -766,80 +766,80 @@ static int kdebug_reinit(void)
 }
 
 /// Set debug filter.
-static int kdebug_setreg(kd_regtype *kdr)
-{
-    int mib[3] = {CTL_KERN, KERN_KDEBUG, KERN_KDSETREG};
-    size_t size = sizeof(kd_regtype);
-    return sysctl(mib, 3, kdr, &size, NULL, 0);
-}
+// static int kdebug_setreg(kd_regtype *kdr)
+// {
+//     int mib[3] = {CTL_KERN, KERN_KDEBUG, KERN_KDSETREG};
+//     size_t size = sizeof(kd_regtype);
+//     return sysctl(mib, 3, kdr, &size, NULL, 0);
+// }
 
 /// Set maximum number of trace entries (kd_buf).
 /// Only allow allocation up to half the available memory (sane_size).
 /// @return 0 on success.
-static int kdebug_trace_setbuf(int nbufs)
-{
-    int mib[4] = {CTL_KERN, KERN_KDEBUG, KERN_KDSETBUF, nbufs};
-    return sysctl(mib, 4, NULL, NULL, NULL, 0);
-}
+// static int kdebug_trace_setbuf(int nbufs)
+// {
+//     int mib[4] = {CTL_KERN, KERN_KDEBUG, KERN_KDSETBUF, nbufs};
+//     return sysctl(mib, 4, NULL, NULL, NULL, 0);
+// }
 
 /// Enable or disable kdebug trace.
 /// Trace buffer must already be initialized.
 /// @return 0 on success.
-static int kdebug_trace_enable(bool enable)
-{
-    int mib[4] = {CTL_KERN, KERN_KDEBUG, KERN_KDENABLE, enable};
-    return sysctl(mib, 4, NULL, 0, NULL, 0);
-}
+// static int kdebug_trace_enable(bool enable)
+// {
+//     int mib[4] = {CTL_KERN, KERN_KDEBUG, KERN_KDENABLE, enable};
+//     return sysctl(mib, 4, NULL, 0, NULL, 0);
+// }
 
 /// Retrieve trace buffer information from kernel.
 /// @return 0 on success.
-static int kdebug_get_bufinfo(kbufinfo_t *info)
-{
-    if (!info)
-        return -1;
-    int mib[3] = {CTL_KERN, KERN_KDEBUG, KERN_KDGETBUF};
-    size_t needed = sizeof(kbufinfo_t);
-    return sysctl(mib, 3, info, &needed, NULL, 0);
-}
+// static int kdebug_get_bufinfo(kbufinfo_t *info)
+// {
+//     if (!info)
+//         return -1;
+//     int mib[3] = {CTL_KERN, KERN_KDEBUG, KERN_KDGETBUF};
+//     size_t needed = sizeof(kbufinfo_t);
+//     return sysctl(mib, 3, info, &needed, NULL, 0);
+// }
 
 /// Retrieve trace buffers from kernel.
 /// @param buf Memory to receive buffer data, array of `kd_buf`.
 /// @param len Length of `buf` in bytes.
 /// @param count Number of trace entries (kd_buf) obtained.
 /// @return 0 on success.
-static int kdebug_trace_read(void *buf, size_t len, size_t *count)
-{
-    if (count)
-        *count = 0;
-    if (!buf || !len)
-        return -1;
+// static int kdebug_trace_read(void *buf, size_t len, size_t *count)
+// {
+//     if (count)
+//         *count = 0;
+//     if (!buf || !len)
+//         return -1;
 
-    // Note: the input and output units are not the same.
-    // input: bytes
-    // output: number of kd_buf
-    int mib[3] = {CTL_KERN, KERN_KDEBUG, KERN_KDREADTR};
-    int ret = sysctl(mib, 3, buf, &len, NULL, 0);
-    if (ret != 0)
-        return ret;
-    *count = len;
-    return 0;
-}
+//     // Note: the input and output units are not the same.
+//     // input: bytes
+//     // output: number of kd_buf
+//     int mib[3] = {CTL_KERN, KERN_KDEBUG, KERN_KDREADTR};
+//     int ret = sysctl(mib, 3, buf, &len, NULL, 0);
+//     if (ret != 0)
+//         return ret;
+//     *count = len;
+//     return 0;
+// }
 
 /// Block until there are new buffers filled or `timeout_ms` have passed.
 /// @param timeout_ms timeout milliseconds, 0 means wait forever.
 /// @param suc set true if new buffers filled.
 /// @return 0 on success.
-static int kdebug_wait(size_t timeout_ms, bool *suc)
-{
-    if (timeout_ms == 0)
-        return -1;
-    int mib[3] = {CTL_KERN, KERN_KDEBUG, KERN_KDBUFWAIT};
-    size_t val = timeout_ms;
-    int ret = sysctl(mib, 3, NULL, &val, NULL, 0);
-    if (suc)
-        *suc = !!val;
-    return ret;
-}
+// static int kdebug_wait(size_t timeout_ms, bool *suc)
+// {
+//     if (timeout_ms == 0)
+//         return -1;
+//     int mib[3] = {CTL_KERN, KERN_KDEBUG, KERN_KDBUFWAIT};
+//     size_t val = timeout_ms;
+//     int ret = sysctl(mib, 3, NULL, &val, NULL, 0);
+//     if (suc)
+//         *suc = !!val;
+//     return ret;
+// }
 
 #define EVENT_NAME_MAX 8
 typedef struct
@@ -886,7 +886,7 @@ struct Events
     uint32_t classes;
     bool init;
     bool worked;
-} Events_default = {{0}, {0}, {0}, {0}, sizeof(profile_events) / sizeof(event_alias), false, false};
+} Events_default = {{0}, {0}, {0}, {0}, sizeof(profile_events) / sizeof(event_alias), false, false, false};
 
 // #define EVENT_INIT {{0}, {0}, {0}, {0}, sizeof(profile_events) / sizeof(event_alias), false, false}
 static struct Events events;
@@ -1082,12 +1082,12 @@ static struct performance_counters kperf_get_counters()
     return counters;
 }
 
-static int get_cur_cpu()
-{
-    int curcpu = -1;
-    uint64_t buf[32];
-    kpc_get_cpu_counters(false, events.classes, &curcpu, buf);
-    return curcpu;
-}
+// static int get_cur_cpu()
+// {
+//     int curcpu = -1;
+//     uint64_t buf[32];
+//     kpc_get_cpu_counters(false, events.classes, &curcpu, buf);
+//     return curcpu;
+// }
 
 #endif // KPERF_H

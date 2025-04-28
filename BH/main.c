@@ -395,21 +395,21 @@ long long run_benchmark(BarnesHutFunc func, const Body_cartesian *bodies, int n,
       //        "a correct timing: %lf seconds. \n\n",
       //        c, (double)CLOCKS_PER_SEC / 1e6, c / CLOCKS_PER_SEC);
 
-    #ifndef WIN32
-      double t = timeofday(func, bodies, n, fx, fy, fz);
-      // printf("C gettimeofday() function:\n %lf seconds measured\n\n", t);
-    #else
-      LARGE_INTEGER f;
-      double t = gettickcount(func, bodies, n, fx, fy, fz);
-      // printf("Windows getTickCount() function:\n %lf milliseconds measured\n\n", t);
+    // #ifndef WIN32
+    //   double t = timeofday(func, bodies, n, fx, fy, fz);
+    //   // printf("C gettimeofday() function:\n %lf seconds measured\n\n", t);
+    // #else
+    //   LARGE_INTEGER f;
+    //   double t = gettickcount(func, bodies, n, fx, fy, fz);
+    //   // printf("Windows getTickCount() function:\n %lf milliseconds measured\n\n", t);
 
-      QueryPerformanceFrequency((LARGE_INTEGER *)&f);
+    //   QueryPerformanceFrequency((LARGE_INTEGER *)&f);
 
-      double p = queryperfcounter(bodies, n, f, fx, fy, fz);
-      // printf("Windows QueryPerformanceCounter() function:\n %lf cycles measured => "
-      //        "%lf seconds, with reported CPU frequency %lf MHz\n\n",
-      //        p, p / f.QuadPart, (double)f.QuadPart / 1000);
-    #endif
+    //   double p = queryperfcounter(bodies, n, f, fx, fy, fz);
+    //   // printf("Windows QueryPerformanceCounter() function:\n %lf cycles measured => "
+    //   //        "%lf seconds, with reported CPU frequency %lf MHz\n\n",
+    //   //        p, p / f.QuadPart, (double)f.QuadPart / 1000);
+    // #endif
 
     return cycles;
 
