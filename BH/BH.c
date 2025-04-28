@@ -1,4 +1,5 @@
 #include "bh.h"
+#include "body.h"
 #include <stdlib.h>
 #include <math.h>
 #include <stdio.h>
@@ -224,4 +225,30 @@ void fill_space(Body *bodies, int num_bodies) {
         bodies[i].theta = (double)rand() / RAND_MAX;
         bodies[i].phi = (double)rand() / RAND_MAX;
     }
+}
+
+void fill_space_cartesian(Body_cartesian *bodies, int num_bodies) {
+    for (int i = 0; i < num_bodies; i++) {
+        bodies[i].m = (double)rand() / RAND_MAX;
+        bodies[i].x = (double)rand() / RAND_MAX;
+        bodies[i].y = (double)rand() / RAND_MAX;
+        bodies[i].z = (double)rand() / RAND_MAX;
+    }
+}
+
+void calculate_forces(const Body_cartesian *bodies, int n_bodies, double *fx, double *fy, double *fz) {
+    PolarNode *root = new_pnode();
+    root->r_min = 0.0; root->r_max = sqrt(2.0);
+    root->t_min = 0.0; root->t_max = 2*PI;
+    root->p_min = 0.0; root->p_max = PI;
+
+    for (int i = 0; i < n_bodies; ++i) {
+        polar_insert(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m);
+    }
+
+    // calculate forces using the tree
+    for (int i = 0; i < n_bodies; ++i) {
+        polar_force(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m, &fx[i], &fy[i], &fz[i]);
+    }
+
 }
