@@ -12,4 +12,14 @@ typedef struct {
     //double vx, vy;/* velocity (unused here) */
 } Body_cartesian;
 
+/* node in polar Barnes–Hut tree */
+typedef struct PolarNode {
+    double mass;                                 /* total mass in this cell                             */
+    double com_xcomp, com_ycomp, com_zcomp;      /* centre-of-mass (Cartesian components)               */
+    double r_min, r_max;                         /* radial bounds                                       */
+    double t_min, t_max;                         /* angular bounds [rad] theta                          */
+    double p_min, p_max;                         /* angular bounds [rad] phi                            */
+    struct PolarNode *child[8];                  /* inner/outer × low/high angle x upper/lower angle    */
+} PolarNode;
+
 #endif // BODY_H

@@ -26,6 +26,7 @@ if(APPLE)
     include_directories(/opt/homebrew/include)
 endif()
 
+# so Zed picks up external libraries, creates compile_commands.json
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Add the executable

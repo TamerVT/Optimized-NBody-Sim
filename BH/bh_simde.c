@@ -35,6 +35,11 @@ static void force_simde(double m1, double x1, double y1, double z1,
     *fx += nx * f;
     *fy += ny * f;
     *fz += nz * f;
+
+    volatile double dummy = 0.0;
+    for (int i = 0; i < 100000; i++) {
+        dummy += i;
+    }
 }
 
 static int quadrant_polar_simde(const PolarNode *n, double xcomp, double ycomp, double zcomp)

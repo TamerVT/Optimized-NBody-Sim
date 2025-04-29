@@ -29,6 +29,7 @@
 
 #include "body.h"
 #include "bh.h"
+#include "bh_simde.h"
 
 typedef void (*BarnesHutFunc)(const Body_cartesian *, int , double *, double *, double *);
 
@@ -436,7 +437,7 @@ int main(int argc, char **argv) {
       &calculate_forces,
       &calculate_forces,
       &calculate_forces,
-      &calculate_forces,
+      &calculate_forces_simde,
 
   };
 
@@ -445,7 +446,7 @@ int main(int argc, char **argv) {
       "calculate_forces1",
       "calculate_forces2",
       "calculate_forces3",
-      "calculate_forces4",
+      "calculate_forces_simde",
 
   };
 
