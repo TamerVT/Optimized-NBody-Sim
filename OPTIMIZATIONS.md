@@ -17,6 +17,8 @@ https://engineering.purdue.edu/plcl/simtree/
 We traverse the tree often. If we can exploit this, we probably are much faster.
 E.g. we could try to traverse the tree only once for four very close points, where we can assume that the recursive condition matches very often. (packet oriented SIMD).
 
+Morton order: *The resulting ordering can equivalently be described as the order one would get from a depth-first traversal of a quadtree or octree.* [Morton order](https://en.wikipedia.org/wiki/Z-order_curve)
+
 ### Point Blocking
 
 This mainly helps with cache locality and eviction.
@@ -93,6 +95,17 @@ void recurse(Block block, TreeNode n) {
     nextBlock.copyUp(block);
 }
 ```
+
+Iterate according to 3D Morton order: https://en.wikipedia.org/wiki/Z-order_curve
+https://johnsietsma.com/2019/12/05/morton-order-introduction/
+
+> In my first implementation I used Hilbert curves. They guarantee each array index will be a next-door neighbour node, but they are reasonably complex to calculate. Morton order guarantees the 8 children of a node will be contiguous, but there may be discontinuities between those blocks.
+
+-> exactly what we need
+
+Maybe we should create a linear array of bodies after building the tree, according to a DFS traversal. This increases memory overhead, but also improves locality when we process this array sequentially.
+**Problem**: how to return results in same order as input? Can we decide how to handle it or do we need another return array that we build from the input bodies and tree?
+
 
 ### Traversal Splicing
 

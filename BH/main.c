@@ -167,7 +167,7 @@ double rdvct(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, d
 #endif
 
   start = start_vct();
-  flop_reset(); 
+  flop_reset();
   for (i = 0; i < num_runs; ++i) {
     comp(bodies, num_bodies, fx, fy, fz);
     total_flops += flop_take();   /* take() ⇒ add & zero */
@@ -210,7 +210,7 @@ double rdpmu(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, d
 #endif
 
   startperf = kperf_get_counters();
-    flop_reset(); 
+    flop_reset();
   for (i = 0; i < num_runs; ++i) {
       func(bodies, num_bodies, fx, fy, fz);
       total_flops += flop_take();   /* take() ⇒ add & zero */
@@ -220,7 +220,7 @@ double rdpmu(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, d
   double cycles = (endperf.cycles - startperf.cycles) / num_runs;
   double avg_flops = (double)total_flops / num_runs;
     printf("Avg FLOPs per comp(): %.0f\n", avg_flops);
-    printf("flops/cylce : %f\n", avg_flops/cycles);
+    printf("flops/cycle : %f\n", avg_flops/cycles);
 
   return (double)cycles;
 }
@@ -450,8 +450,6 @@ int main(int argc, char **argv) {
 
   BarnesHutFunc functions[] = {
       &calculate_forces,
-      &calculate_forces,
-      &calculate_forces,
       &calculate_forces_simde,
 
   };
@@ -459,8 +457,6 @@ int main(int argc, char **argv) {
   // names of functions
   char *names[] = {
       "calculate_forces1",
-      "calculate_forces2",
-      "calculate_forces3",
       "calculate_forces_simde",
 
   };
@@ -481,13 +477,14 @@ int main(int argc, char **argv) {
   long long cycles_func[num_functions];
 
   for (int i = 0; i < num_functions; i++) {
+      printf("Function %s:\n", names[i]);
       long long cycles = run_benchmark(functions[i], bodies, n, fx, fy, fz);
       cycles_func[i] = cycles;
-      printf("Function %s: ", names[i]);
+
       printf("cycles: %llu\n", cycles);
       if (i > 0) {
           double speedup = (double)cycles_func[0] / cycles_func[i];
-          printf("\tspeedup: %.2f\n", speedup);
+          printf("speedup: %.2f\n", speedup);
       }
   }
 
