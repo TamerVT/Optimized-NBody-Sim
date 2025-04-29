@@ -31,6 +31,8 @@
 #include "bh.h"
 #include "bh_simde.h"
 
+#include "flop_counter.h"
+
 typedef void (*BarnesHutFunc)(const Body_cartesian *, int , double *, double *, double *);
 
 
@@ -141,6 +143,7 @@ double rdvct(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, d
   TIMESTAMP cycles;
   TIMESTAMP start;
   num_runs = NUM_RUNS;
+  uint64_t total_flops = 0;
 
   /*
    * The CPUID instruction serializes the pipeline.
@@ -164,11 +167,15 @@ double rdvct(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, d
 #endif
 
   start = start_vct();
+  flop_reset(); 
   for (i = 0; i < num_runs; ++i) {
     comp(bodies, num_bodies, fx, fy, fz);
+    total_flops += flop_take();   /* take() ⇒ add & zero */
   }
 
   cycles = stop_vct(start) / num_runs;
+  double avg_flops = (double)total_flops / num_runs;
+    printf("Avg FLOPs per comp(): %.0f\\n", avg_flops);
   return (double)cycles;
 }
 
@@ -178,6 +185,8 @@ double rdpmu(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, d
   int i, num_runs;
   struct performance_counters startperf, endperf;
   num_runs = NUM_RUNS;
+    uint64_t total_flops = 0;
+
 
   /*
    * The CPUID instruction serializes the pipeline.
@@ -201,12 +210,18 @@ double rdpmu(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, d
 #endif
 
   startperf = kperf_get_counters();
+    flop_reset(); 
   for (i = 0; i < num_runs; ++i) {
       func(bodies, num_bodies, fx, fy, fz);
+      total_flops += flop_take();   /* take() ⇒ add & zero */
   }
 
   endperf = kperf_get_counters();
   double cycles = (endperf.cycles - startperf.cycles) / num_runs;
+  double avg_flops = (double)total_flops / num_runs;
+    printf("Avg FLOPs per comp(): %.0f\n", avg_flops);
+    printf("flops/cylce : %f\n", avg_flops/cycles);
+
   return (double)cycles;
 }
 #endif

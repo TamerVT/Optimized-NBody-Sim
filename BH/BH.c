@@ -3,9 +3,12 @@
 #include <stdlib.h>
 #include <math.h>
 #include <stdio.h>
+#include "flop_counter.h"
 
 static inline double distance(double x1, double y1, double z1, double x2, double y2, double z2)
 {
+    FLOP(9);
+
     double dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
     return sqrt(dx*dx + dy*dy + dz*dz);
 }
@@ -15,6 +18,9 @@ static void force(double m1, double x1, double y1, double z1,
                   double *fx, double *fy, double *fz)
 {
     double r = distance(x1, y1, z1, x2, y2, z2);
+
+    FLOP(17);
+
     double f = G * m1 * m2 / (r*r + 1e-9);
 
     double dx = x2 - x1;
