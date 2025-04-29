@@ -7,8 +7,14 @@
 /* single global counter (instantiated in flop_counter.c) */
 extern uint64_t flop_count;
 
-/* ----------  the missing macro  ---------------------- */
-#define FLOP(N)   (flop_count += (uint64_t)(N))
+/* run-time switch */
+extern int flop_enabled;
+
+#define FLOP(N)                                           \
+    do {                                                  \
+        if (__builtin_expect(flop_enabled, 0))            \
+            flop_count += (uint64_t)(N);                  \
+    } while (0)
 
 /* inline helper routines */
 static inline void     flop_reset(void)          { flop_count = 0ULL; }

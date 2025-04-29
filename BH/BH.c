@@ -6,7 +6,8 @@
 #include "flop_counter.h"
 
 static inline double distance(double x1, double y1, double z1, double x2, double y2, double z2)
-{
+{   
+    // assuming sqrt is one flop, which apparently is the case in literature
     FLOP(9);
 
     double dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
@@ -38,6 +39,7 @@ static void force(double m1, double x1, double y1, double z1,
 
 static int quadrant_polar(const PolarNode *n, double xcomp, double ycomp, double zcomp)
 {
+    FLOP(23);
     double r = sqrt(xcomp*xcomp + ycomp*ycomp + zcomp*zcomp);
     double theta = atan2(ycomp, xcomp);
     double phi = acos(zcomp/r);
@@ -59,6 +61,7 @@ static void quad_polar_bbox(const PolarNode *n, int q,
                             double *tmin, double *tmax,
                             double *pmin, double *pmax)
 {
+    FLOP(6);
     double r_mid = 0.5*(n->r_min + n->r_max);
     double t_mid = 0.5*(n->t_min + n->t_max);
     double p_mid = 0.5*(n->p_min + n->p_max);
@@ -80,6 +83,7 @@ PolarNode *new_pnode(void)
 
 void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, double m)
 {
+    FLOP(0);
     if (root->mass == 0.0) {                       /* empty cell → store body      */
         root->mass = m;
         root->com_xcomp = xcomp;
@@ -130,6 +134,7 @@ void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, dou
 void polar_force(PolarNode *n, double xcomp, double ycomp, double zcomp, double m,
                  double *fx, double *fy, double *fz)
 {
+    FLOP(1);
     if (n->mass == 0.0) return;
     if (n->mass == m && n->com_xcomp == xcomp && n->com_ycomp == ycomp && n->com_zcomp == zcomp) return; /* Why do we check for r->mass == m? Does it even matter? */
 
@@ -153,6 +158,7 @@ void polar_force(PolarNode *n, double xcomp, double ycomp, double zcomp, double 
 }
 
 static bool is_leaf(const PolarNode *node) {
+    FLOP(0);
     for (int i = 0; i < 8; ++i) {
         if (node->child[i] != NULL) {
             return false; // If any child exists, it's not a leaf
@@ -172,6 +178,7 @@ static bool verify_tree(const PolarNode *node, const Body *bodies, int n_bodies,
         // Check if this leaf node corresponds to a body
         bool found = false;
         for (int i = 0; i < n_bodies; ++i) {
+            FLOP(4); // worst case
             if (!visited[i] &&
                 fabs(node->com_xcomp - bodies[i].m) < 1e-9 &&
                 fabs(node->com_ycomp - bodies[i].r) < 1e-9 &&
@@ -201,6 +208,7 @@ static bool verify_tree(const PolarNode *node, const Body *bodies, int n_bodies,
 }
 
 bool check_tree(const PolarNode *root, const Body *bodies, int n_bodies) {
+    FLOP(0);
     bool *visited = calloc(n_bodies, sizeof(bool)); // Track visited bodies
     if (!visited) {
         fprintf(stderr, "Error: Memory allocation failed.\n");
@@ -226,6 +234,8 @@ bool check_tree(const PolarNode *root, const Body *bodies, int n_bodies) {
 
 void fill_space(Body *bodies, int num_bodies) {
     for (int i = 0; i < num_bodies; i++) {
+        FLOP(4);
+
         bodies[i].m = (double)rand() / RAND_MAX;
         bodies[i].r = (double)rand() / RAND_MAX;
         bodies[i].theta = (double)rand() / RAND_MAX;
@@ -237,6 +247,8 @@ void fill_space(Body *bodies, int num_bodies) {
 
 void fill_space_cartesian(Body_cartesian *bodies, int num_bodies) {
     for (int i = 0; i < num_bodies; i++) {
+        FLOP(4);
+        
         bodies[i].m = (double)rand() / 999999; // TODO: Implement a more realistic mass distribution
         bodies[i].x = (double)rand() / RAND_MAX;
         bodies[i].y = (double)rand() / RAND_MAX;
@@ -246,6 +258,7 @@ void fill_space_cartesian(Body_cartesian *bodies, int num_bodies) {
 
 void calculate_forces(const Body_cartesian *bodies, int n_bodies, double *fx, double *fy, double *fz) {
     PolarNode *root = new_pnode();
+    FLOP(2);
     root->r_min = 0.0; root->r_max = sqrt(2.0);
     root->t_min = 0.0; root->t_max = 2*PI;
     root->p_min = 0.0; root->p_max = PI;

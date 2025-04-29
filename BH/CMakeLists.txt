@@ -30,7 +30,7 @@ endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Add the executable
-add_executable(PolarBarnesHut main.c bh.c bh_simde.c flop_counter.c)
+add_executable(PolarBarnesHut main.c bh.c flop_counter.c)
 
 # Include directories
 target_include_directories(PolarBarnesHut PRIVATE ${PROJECT_SOURCE_DIR})

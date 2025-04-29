@@ -61,3 +61,6 @@ BH/build
 BH/BH
 BH/BH_Polar
 BH/ExactForces
+
+# Plots
+plots/*.png

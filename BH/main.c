@@ -166,16 +166,24 @@ double rdvct(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, d
   }
 #endif
 
-  start = start_vct();
+  // count manual flops
   flop_reset();
   for (i = 0; i < num_runs; ++i) {
+      func(bodies, num_bodies, fx, fy, fz);
+      total_flops += flop_take();   /* take() ⇒ add & zero */
+  }
+  double avg_flops = (double)total_flops / num_runs;
+  
+
+  // cycles
+
+  start = start_vct();
+  for (i = 0; i < num_runs; ++i) {
     comp(bodies, num_bodies, fx, fy, fz);
-    total_flops += flop_take();   /* take() ⇒ add & zero */
   }
 
   cycles = stop_vct(start) / num_runs;
-  double avg_flops = (double)total_flops / num_runs;
-    printf("Avg FLOPs per comp(): %.0f\\n", avg_flops);
+  printf("flops/cycle : %f\n", avg_flops/cycles);
   return (double)cycles;
 }
 
@@ -209,18 +217,28 @@ double rdpmu(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, d
   }
 #endif
 
-  startperf = kperf_get_counters();
-    flop_reset();
+  // count manual flops
+  flop_enabled = 1;
+  flop_reset();
   for (i = 0; i < num_runs; ++i) {
       func(bodies, num_bodies, fx, fy, fz);
       total_flops += flop_take();   /* take() ⇒ add & zero */
   }
+  double avg_flops = (double)total_flops / num_runs;
+  
+
+  // cycles
+  flop_enabled = 0;
+  startperf = kperf_get_counters();
+   
+  for (i = 0; i < num_runs; ++i) {
+      func(bodies, num_bodies, fx, fy, fz);
+  }
 
   endperf = kperf_get_counters();
   double cycles = (endperf.cycles - startperf.cycles) / num_runs;
-  double avg_flops = (double)total_flops / num_runs;
-    printf("Avg FLOPs per comp(): %.0f\n", avg_flops);
-    printf("flops/cycle : %f\n", avg_flops/cycles);
+  
+  printf("flops/cycle : %f\n", avg_flops/cycles);
 
   return (double)cycles;
 }
@@ -450,6 +468,8 @@ int main(int argc, char **argv) {
 
   BarnesHutFunc functions[] = {
       &calculate_forces,
+      &calculate_forces,
+      &calculate_forces,
       &calculate_forces_simde,
 
   };
@@ -457,7 +477,7 @@ int main(int argc, char **argv) {
   // names of functions
   char *names[] = {
       "calculate_forces1",
-      "calculate_forces_simde",
+      "calculate_forces4",
 
   };
 
