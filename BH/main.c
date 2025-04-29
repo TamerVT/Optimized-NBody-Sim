@@ -468,8 +468,6 @@ int main(int argc, char **argv) {
 
   BarnesHutFunc functions[] = {
       &calculate_forces,
-      &calculate_forces,
-      &calculate_forces,
       &calculate_forces_simde,
 
   };
