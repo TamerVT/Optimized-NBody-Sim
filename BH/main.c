@@ -13,7 +13,7 @@
 
 #ifdef __aarch64__
 #include "vct_arm.h"
-#define PMU
+//#define PMU
 
 #ifdef PMU
 #include "kperf.h"
@@ -173,7 +173,7 @@ double rdvct(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, d
       total_flops += flop_take();   /* take() ⇒ add & zero */
   }
   double avg_flops = (double)total_flops / num_runs;
-  
+
 
   // cycles
 
@@ -225,19 +225,19 @@ double rdpmu(BarnesHutFunc func, const Body_cartesian *bodies, int num_bodies, d
       total_flops += flop_take();   /* take() ⇒ add & zero */
   }
   double avg_flops = (double)total_flops / num_runs;
-  
+
 
   // cycles
   flop_enabled = 0;
   startperf = kperf_get_counters();
-   
+
   for (i = 0; i < num_runs; ++i) {
       func(bodies, num_bodies, fx, fy, fz);
   }
 
   endperf = kperf_get_counters();
   double cycles = (endperf.cycles - startperf.cycles) / num_runs;
-  
+
   printf("flops/cycle : %f\n", avg_flops/cycles);
 
   return (double)cycles;
