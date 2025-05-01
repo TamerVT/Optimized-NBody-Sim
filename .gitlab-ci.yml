@@ -4,52 +4,113 @@ stages:
 
 variables:
   CMAKE_BUILD_TYPE: Release
-  NUM_BODIES: 1000
+  NUM_BODIES: 1024
 
-# AVX Job
-build_avx:
-  stage: build
-  tags:
-    - avx
-  script:
-    - mkdir BH/build_avx
-    - cd BH/build_avx
-    - cmake ..
-    - make -j$(nproc)
+.job_template: &job_template
   artifacts:
     paths:
-      - BH/build_avx/
+      - BH/build_${ARCH}_${COMPILER}/
 
-test_avx:
+.build_template: &build_template
+  stage: build
+  script:
+    - mkdir -p BH/build_${ARCH}_${COMPILER}
+    - cd BH/build_${ARCH}_${COMPILER}
+    - cmake ..
+    - make -j$(nproc)
+
+.test_template: &test_template
   stage: test
+  script:
+    - cd BH/build_${ARCH}_${COMPILER}
+    - ./PolarBarnesHut ${NUM_BODIES}
+
+# AVX Jobs
+build_avx_gcc:
+  <<: *job_template
+  <<: *build_template
+  tags:
+    - avx
+  variables:
+    CC: gcc
+    CXX: g++
+    ARCH: avx
+    COMPILER: gcc
+
+test_avx_gcc:
+  <<: *job_template
+  <<: *test_template
   tags:
     - avx
   dependencies:
-    - build_avx
-  script:
-    - cd BH/build_avx
-    - ./PolarBarnesHut $NUM_BODIES
+    - build_avx_gcc
+  variables:
+    ARCH: avx
+    COMPILER: gcc
 
-# NEON Job
-build_neon:
-  stage: build
+build_avx_clang:
+  <<: *job_template
+  <<: *build_template
+  tags:
+    - avx
+  variables:
+    CC: clang
+    CXX: clang++
+    ARCH: avx
+    COMPILER: clang
+
+test_avx_clang:
+  <<: *job_template
+  <<: *test_template
+  tags:
+    - avx
+  dependencies:
+    - build_avx_clang
+  variables:
+    ARCH: avx
+    COMPILER: clang
+
+# NEON Jobs
+build_neon_gcc:
+  <<: *job_template
+  <<: *build_template
   tags:
     - neon
-  script:
-    - mkdir BH/build_neon
-    - cd BH/build_neon
-    - cmake ..
-    - make -j$(nproc)
-  artifacts:
-    paths:
-      - BH/build_neon/
+  variables:
+    CC: gcc
+    CXX: g++
+    ARCH: neon
+    COMPILER: gcc
 
-test_neon:
-  stage: test
+test_neon_gcc:
+  <<: *job_template
+  <<: *test_template
   tags:
     - neon
   dependencies:
-    - build_neon
-  script:
-    - cd BH/build_neon
-    - ./PolarBarnesHut $NUM_BODIES
+    - build_neon_gcc
+  variables:
+    ARCH: neon
+    COMPILER: gcc
+
+build_neon_clang:
+  <<: *job_template
+  <<: *build_template
+  tags:
+    - neon
+  variables:
+    CC: clang
+    CXX: clang++
+    ARCH: neon
+    COMPILER: clang
+
+test_neon_clang:
+  <<: *job_template
+  <<: *test_template
+  tags:
+    - neon
+  dependencies:
+    - build_neon_clang
+  variables:
+    ARCH: neon
+    COMPILER: clang
