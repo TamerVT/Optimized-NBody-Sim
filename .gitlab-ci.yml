@@ -101,3 +101,29 @@ test_neon_gcc:
   variables:
     ARCH: neon
     COMPILER: gcc
+
+# clang-14 doesn't work, 16+ does
+build_neon_clang:
+  <<: *job_template
+  <<: *build_template
+  tags:
+    - neon
+  variables:
+    CC: clang
+    CXX: clang++
+    ARCH: neon
+    COMPILER: clang
+
+test_neon_clang:
+  <<: *job_template
+  <<: *test_template
+  tags:
+    - neon
+  dependencies:
+    - build_neon_clang
+  needs:
+    - job: build_neon_clang
+      artifacts: true
+  variables:
+    ARCH: neon
+    COMPILER: clang
