@@ -1,0 +1,55 @@
+stages:
+  - build
+  - test
+
+variables:
+  CMAKE_BUILD_TYPE: Release
+  NUM_BODIES: 1000
+
+# AVX Job
+build_avx:
+  stage: build
+  tags:
+    - avx
+  script:
+    - mkdir BH/build_avx
+    - cd BH/build_avx
+    - cmake ..
+    - make -j$(nproc)
+  artifacts:
+    paths:
+      - BH/build_avx/
+
+test_avx:
+  stage: test
+  tags:
+    - avx
+  dependencies:
+    - build_avx
+  script:
+    - cd BH/build_avx
+    - ./PolarBarnesHut $NUM_BODIES
+
+# NEON Job
+build_neon:
+  stage: build
+  tags:
+    - neon
+  script:
+    - mkdir BH/build_neon
+    - cd BH/build_neon
+    - cmake ..
+    - make -j$(nproc)
+  artifacts:
+    paths:
+      - BH/build_neon/
+
+test_neon:
+  stage: test
+  tags:
+    - neon
+  dependencies:
+    - build_neon
+  script:
+    - cd BH/build_neon
+    - ./PolarBarnesHut $NUM_BODIES

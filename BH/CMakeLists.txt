@@ -10,8 +10,8 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # Add compile options for all targets
-add_compile_options("$<$<CONFIG:Debug>:-g>")
-add_compile_options("$<$<CONFIG:Release>:-O3;-march=native>")
+add_compile_options("$<$<CONFIG:Debug>:-g;-O0>")
+add_compile_options("$<$<CONFIG:Release>:-O3;-march=native;-fno-tree-vectorize;-fno-vectorize;-fno-slp-vectorize>")
 
 add_compile_options(-Wall -Wextra)
 
@@ -36,4 +36,4 @@ add_executable(PolarBarnesHut main.c bh.c bh_simde.c flop_counter.c)
 target_include_directories(PolarBarnesHut PRIVATE ${PROJECT_SOURCE_DIR})
 
 # Optionally, you can specify compiler flags or link libraries here if needed
-# target_link_libraries(PolarBarnesHut PRIVATE ...)
+target_link_libraries(PolarBarnesHut PRIVATE m)
