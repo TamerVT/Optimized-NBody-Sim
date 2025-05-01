@@ -6,7 +6,7 @@
 #include "flop_counter.h"
 
 static inline double distance(double x1, double y1, double z1, double x2, double y2, double z2)
-{   
+{
     // assuming sqrt is one flop, which apparently is the case in literature
     FLOP(9);
 
@@ -248,7 +248,7 @@ void fill_space(Body *bodies, int num_bodies) {
 void fill_space_cartesian(Body_cartesian *bodies, int num_bodies) {
     for (int i = 0; i < num_bodies; i++) {
         FLOP(4);
-        
+
         bodies[i].m = (double)rand() / 999999; // TODO: Implement a more realistic mass distribution
         bodies[i].x = (double)rand() / RAND_MAX;
         bodies[i].y = (double)rand() / RAND_MAX;
