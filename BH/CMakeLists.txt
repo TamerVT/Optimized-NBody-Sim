@@ -27,20 +27,23 @@ target_link_libraries(PolarBarnesHut PRIVATE m)
 if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     message(STATUS "Using GCC")
     # Set GCC-specific flags here if needed
-    target_compile_options(PolarBarnesHut PRIVATE -fno-tree-vectorize)
+    target_compile_options(PolarBarnesHut PRIVATE
+        -fno-tree-vectorize
+        -march=native
+    )
 elseif (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     message(STATUS "Using Clang")
     # Set Clang-specific flags
     target_compile_options(PolarBarnesHut PRIVATE
-        -fno-tree-vectorize
         -fno-vectorize
         -fno-slp-vectorize
+        -march=armv8-a
+
     )
 elseif (CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
     message(STATUS "Using Apple Clang")
     # Set Apple Clang-specific flags
     target_compile_options(PolarBarnesHut PRIVATE
-        -fno-tree-vectorize
         -fno-vectorize
         -fno-slp-vectorize
         -march=native

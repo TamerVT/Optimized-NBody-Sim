@@ -92,25 +92,25 @@ test_neon_gcc:
   variables:
     ARCH: neon
     COMPILER: gcc
+# doesn't compile due to VCT, PMU is deprecated
+# build_neon_clang:
+#   <<: *job_template
+#   <<: *build_template
+#   tags:
+#     - neon
+#   variables:
+#     CC: clang
+#     CXX: clang++
+#     ARCH: neon
+#     COMPILER: clang
 
-build_neon_clang:
-  <<: *job_template
-  <<: *build_template
-  tags:
-    - neon
-  variables:
-    CC: clang
-    CXX: clang++
-    ARCH: neon
-    COMPILER: clang
-
-test_neon_clang:
-  <<: *job_template
-  <<: *test_template
-  tags:
-    - neon
-  dependencies:
-    - build_neon_clang
-  variables:
-    ARCH: neon
-    COMPILER: clang
+# test_neon_clang:
+#   <<: *job_template
+#   <<: *test_template
+#   tags:
+#     - neon
+#   dependencies:
+#     - build_neon_clang
+#   variables:
+#     ARCH: neon
+#     COMPILER: clang
