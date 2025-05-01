@@ -11,7 +11,7 @@ endif()
 
 # Add compile options for all targets
 add_compile_options("$<$<CONFIG:Debug>:-g;-O0>")
-add_compile_options("$<$<CONFIG:Release>:-O3;-march=native;-fno-tree-vectorize;-fno-vectorize;-fno-slp-vectorize>")
+add_compile_options("$<$<CONFIG:Release>:-O3;-march=armv8-a;-fno-tree-vectorize;-fno-vectorize;-fno-slp-vectorize>")
 
 add_compile_options(-Wall -Wextra)
 
