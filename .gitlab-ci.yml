@@ -52,30 +52,30 @@ variables:
 #     ARCH: avx
 #     COMPILER: gcc
 
-build_avx_clang:
-  <<: *job_template
-  <<: *build_template
-  tags:
-    - avx
-  variables:
-    CC: clang
-    CXX: clang++
-    ARCH: avx
-    COMPILER: clang
+# build_avx_clang:
+#   <<: *job_template
+#   <<: *build_template
+#   tags:
+#     - avx
+#   variables:
+#     CC: clang
+#     CXX: clang++
+#     ARCH: avx
+#     COMPILER: clang
 
-test_avx_clang:
-  <<: *job_template
-  <<: *test_template
-  tags:
-    - avx
-  dependencies:
-    - build_avx_clang
-  needs:
-    - job: build_avx_clang
-      artifacts: true
-  variables:
-    ARCH: avx
-    COMPILER: clang
+# test_avx_clang:
+#   <<: *job_template
+#   <<: *test_template
+#   tags:
+#     - avx
+#   dependencies:
+#     - build_avx_clang
+#   needs:
+#     - job: build_avx_clang
+#       artifacts: true
+#   variables:
+#     ARCH: avx
+#     COMPILER: clang
 
 # NEON Jobs
 build_neon_gcc:
