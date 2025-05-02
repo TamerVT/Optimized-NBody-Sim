@@ -18,7 +18,7 @@ variables:
     - mkdir -p BH/build_${ARCH}_${COMPILER}
     - cd BH/build_${ARCH}_${COMPILER}
     - cmake ..
-    - make -j$(nproc)
+    - make # don't build concurrently to only saturate one core
 
 .test_template: &test_template
   stage: test
