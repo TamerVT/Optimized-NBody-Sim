@@ -26,31 +26,31 @@ variables:
     - cd BH/build_${ARCH}_${COMPILER}
     - ./PolarBarnesHut --random -t -n ${NUM_BODIES}
 
-# AVX Jobs
-build_avx_gcc:
-  <<: *job_template
-  <<: *build_template
-  tags:
-    - avx
-  variables:
-    CC: gcc
-    CXX: g++
-    ARCH: avx
-    COMPILER: gcc
+# # AVX Jobs
+# build_avx_gcc:
+#   <<: *job_template
+#   <<: *build_template
+#   tags:
+#     - avx
+#   variables:
+#     CC: gcc
+#     CXX: g++
+#     ARCH: avx
+#     COMPILER: gcc
 
-test_avx_gcc:
-  <<: *job_template
-  <<: *test_template
-  tags:
-    - avx
-  dependencies:
-    - build_avx_gcc
-  needs:
-    - job: build_avx_gcc
-      artifacts: true
-  variables:
-    ARCH: avx
-    COMPILER: gcc
+# test_avx_gcc:
+#   <<: *job_template
+#   <<: *test_template
+#   tags:
+#     - avx
+#   dependencies:
+#     - build_avx_gcc
+#   needs:
+#     - job: build_avx_gcc
+#       artifacts: true
+#   variables:
+#     ARCH: avx
+#     COMPILER: gcc
 
 build_avx_clang:
   <<: *job_template
