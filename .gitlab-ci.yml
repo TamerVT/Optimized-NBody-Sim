@@ -5,6 +5,7 @@ stages:
 variables:
   CMAKE_BUILD_TYPE: Release
   NUM_BODIES: 1024
+  GIT_SUBMODULE_STRATEGY: recursive
 
 .job_template: &job_template
   artifacts:
