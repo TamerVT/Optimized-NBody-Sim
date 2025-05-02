@@ -24,7 +24,7 @@ variables:
   stage: test
   script:
     - cd BH/build_${ARCH}_${COMPILER}
-    - ./PolarBarnesHut ${NUM_BODIES}
+    - ./PolarBarnesHut --random -t -n ${NUM_BODIES}
 
 # AVX Jobs
 build_avx_gcc:
