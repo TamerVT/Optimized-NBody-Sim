@@ -152,8 +152,9 @@ void polar_force(PolarNode *n, double xcomp, double ycomp, double zcomp, double 
         force(m, xcomp, ycomp, zcomp, n->mass, n->com_xcomp, n->com_ycomp, n->com_zcomp, fx, fy, fz);
     } else {
         for (int i = 0; i < 8; ++i)
-            if (n->child[i])
+            if (n->child[i]) {
                 polar_force(n->child[i], xcomp, ycomp, zcomp, m, fx, fy, fz);
+            }
     }
 }
 

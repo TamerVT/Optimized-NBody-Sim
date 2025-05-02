@@ -105,7 +105,7 @@ int test_random(int n, BarnesHutFunc func) {
     return test_random2(n, base_implementation, func);
 }
 
-int random_simulation(int num_bodies, BarnesHutFunc func, bool count_flops) {
+int random_simulation(int num_bodies, BarnesHutFunc func, int count_flops) {
     Body_cartesian* bodies = malloc(num_bodies * sizeof(Body_cartesian));
     if (!bodies) {
         fprintf(stderr, "Failed to allocate memory for bodies\n");
@@ -126,6 +126,105 @@ int random_simulation(int num_bodies, BarnesHutFunc func, bool count_flops) {
 }
 
 
+int get_num_bodies_from_file(const char *path) {
+    FILE *file = fopen(path, "r");
+    if (!file) {
+        fprintf(stderr, "Failed to open file %s\n", path);
+        return -1;
+    }
+
+    int num_bodies;
+    if (fscanf(file, "%d", &num_bodies) != 1) {
+        fprintf(stderr, "Failed to read number of bodies from file %s\n", path);
+        fclose(file);
+        return -1;
+    }
+
+    fclose(file);
+    return num_bodies;
+}
+
+// file format:
+// 10000
+// 2
+// 0.025
+// 0.05
+// 0.5
+// 1.0E-04 5.2131E-03 3.3826E-01 -4.1684E-01 -3.5239E-01 2.0666E-01 6.3292E-01
+Body_cartesian* read_bodies_from_file(const char *filename) {
+    FILE *file = fopen(filename, "r");
+    if (!file) {
+        fprintf(stderr, "Failed to open file %s\n", filename);
+        return NULL;
+    }
+
+    int num_bodies;
+    if (fscanf(file, "%d", &num_bodies) != 1) {
+        fprintf(stderr, "Failed to read number of bodies from file %s\n", filename);
+        fclose(file);
+        return NULL;
+    }
+
+    Body_cartesian* bodies = malloc(num_bodies * sizeof(Body_cartesian));
+    if (!bodies) {
+        fprintf(stderr, "Failed to allocate memory for bodies\n");
+        fclose(file);
+        return NULL;
+    }
+
+    // read 4 integers
+    int n_timesteps;
+    float dtime;
+    float epsilon;
+    float tol;
+
+    fscanf(file, "%d", &n_timesteps);
+    fscanf(file, "%f", &dtime);
+    fscanf(file, "%f", &epsilon);
+    fscanf(file, "%f", &tol);
+
+    // printf("Timesteps: %d\n", n_timesteps);
+    // printf("Time step: %.3f\n", dtime);
+    // printf("Epsilon: %.3f\n", epsilon);
+    // printf("Tolerance: %.1f\n", tol);
+
+    for (int i = 0; i < num_bodies; i++) {
+        if (fscanf(file, "%lf %lf %lf %lf %lf %lf %lf",
+                   &bodies[i].x, &bodies[i].y, &bodies[i].z,
+                   &bodies[i].x, &bodies[i].x, &bodies[i].x,
+                   &bodies[i].m) != 7) {
+            fprintf(stderr, "Failed to read body %d from file %s\n", i, filename);
+            free(bodies);
+            fclose(file);
+            return NULL;
+        }
+    }
+
+    fclose(file);
+    return bodies;
+}
+
+int file_simulation(const char *path, BarnesHutFunc func, int count_flops) {
+    int num_bodies = get_num_bodies_from_file(path);
+
+    // printf("Number of bodies in file: %d\n", num_bodies);
+
+    Body_cartesian* bodies = read_bodies_from_file(path);
+    if (!bodies) {
+        fprintf(stderr, "Failed to read bodies from file\n");
+        return -1;
+    }
+
+    double *fx_a = calloc(num_bodies, sizeof(double));
+    double *fy_a = calloc(num_bodies, sizeof(double));
+    double *fz_a = calloc(num_bodies, sizeof(double));
+
+    func(bodies, num_bodies, fx_a, fy_a, fz_a);
+
+    free(bodies);
+    free(fx_a); free(fy_a); free(fz_a);
+    return 0;
+}
 
 int main(int argc, const char **argv) {
 
@@ -134,6 +233,7 @@ int main(int argc, const char **argv) {
     int random = 0;
     int run_test = 0;
     int num_bodies = -1;
+    int num_iterations = 1;
     const char *path = NULL;
     const char *implementation = NULL;
 
@@ -148,6 +248,7 @@ int main(int argc, const char **argv) {
         OPT_STRING('i', "implementation", &implementation, "implementation to use", NULL, 0, 0),
         OPT_BOOLEAN('t', "test", &run_test, "run a test simulation", NULL, 0, 0),
         OPT_INTEGER('n', "num_bodies", &num_bodies, "number of bodies in simulation", NULL, 0, 0),
+        OPT_INTEGER(0, "iterations", &num_iterations, "number of iterations to run", NULL, 0, 0),
         OPT_GROUP("Output options"),
         OPT_BOOLEAN('c', "count_flops", &count_flops, "count flops and print", NULL, 0, 0),
         OPT_BOOLEAN(0, "print_implementations", &print_implementations, "print available implementations", NULL, 0, 0),
@@ -213,7 +314,9 @@ int main(int argc, const char **argv) {
         printf("[INFO] Running test with %d bodies\n", num_bodies);
         int ret;
         if (random){
-            ret = test_random(num_bodies, bh_func);
+            for (int i=0; i<num_iterations; i++){
+                ret = test_random(num_bodies, bh_func);
+            }
         } else if (path) {
             // ret = test_file(path, bh_func);
         } else {
@@ -227,6 +330,18 @@ int main(int argc, const char **argv) {
         }
 
         return ret;
+    }
+
+    if (path && !run_test) {
+
+        for (int i=0; i<num_iterations; i++){
+            int ret = file_simulation(path, bh_func, count_flops);
+            if (ret != 0) {
+                fprintf(stderr, "File simulation failed with error code %d\n", ret);
+                return ret;
+            }
+        }
+        return 0;
     }
 
 

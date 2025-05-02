@@ -17,8 +17,11 @@ int test_random2(int num_bodies, BarnesHutFunc func1, BarnesHutFunc func2);
 // int test_file(const char *path, BarnesHutFunc func);
 
 // int random_simulation(int num_bodies, bool count_flops);
-int random_simulation(int num_bodies, BarnesHutFunc func, bool count_flops);
+int random_simulation(int num_bodies, BarnesHutFunc func, int count_flops);
 
-// int file_simulation(const char *filename, BarnesHutFunc func, bool count_flops);
+int file_simulation(const char *filename, BarnesHutFunc func, int count_flops);
 // // only take first num_bodies
 // int file_simulation(const char *filename, BarnesHutFunc func, bool count_flops, int num_bodies);
+
+int get_num_bodies_from_file(const char *filename);
+Body_cartesian* read_bodies_from_file(const char *filename);
