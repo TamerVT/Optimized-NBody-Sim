@@ -14,7 +14,7 @@ add_compile_options("$<$<CONFIG:Debug>:-g;-O0>")
 add_compile_options("$<$<CONFIG:Release>:-O3>")
 
 # Add the executable
-add_executable(PolarBarnesHut main.c bh.c bh_simde.c flop_counter.c)
+add_executable(PolarBarnesHut main.c bh.c bh_simde.c flop_counter.c argparse/argparse.c)
 
 # Include directories
 target_include_directories(PolarBarnesHut PRIVATE ${PROJECT_SOURCE_DIR})
