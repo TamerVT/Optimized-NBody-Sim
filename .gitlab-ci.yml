@@ -4,8 +4,9 @@ stages:
 
 variables:
   CMAKE_BUILD_TYPE: Release
-  NUM_BODIES: 1024
+  NUM_BODIES: 8192
   GIT_SUBMODULE_STRATEGY: recursive
+  CPU_CORE: 5 # CPU number 5 is isolated on Odroid N2
 
 .job_template: &job_template
   artifacts:
@@ -24,7 +25,12 @@ variables:
   stage: test
   script:
     - cd BH/build_${ARCH}_${COMPILER}
-    - ./PolarBarnesHut --random -t -n ${NUM_BODIES}
+    - |
+      if [[ " ${CI_RUNNER_TAGS[*]} " =~ " neon " ]]; then
+        taskset -c ${CPU_CORE} ./PolarBarnesHut --random -t -n ${NUM_BODIES}
+      else
+        ./PolarBarnesHut --random -t -n ${NUM_BODIES}
+      fi
 
 # # AVX Jobs
 # build_avx_gcc:
