@@ -37,8 +37,6 @@ elseif (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     target_compile_options(PolarBarnesHut PRIVATE
         -fno-vectorize
         -fno-slp-vectorize
-        -march=armv8-a
-
     )
 elseif (CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
     message(STATUS "Using Apple Clang")
