@@ -113,16 +113,6 @@ int test_random(int n, BarnesHutFunc func) {
 
 int random_simulation(int num_bodies, BarnesHutFunc func, int count_flops) {
 
-    auto counters = perf::CounterDefinition{};
-    auto event_counter = perf::EventCounter{counters};
-
-    try {
-        event_counter.add({"instructions", "cycles", "branches", "branch-misses", "cache-misses", "cache-references"});
-    } catch (std::runtime_error& e) {
-        std::cerr << e.what() << std::endl;
-    }
-
-
     Body_cartesian* bodies = (Body_cartesian *)malloc(num_bodies * sizeof(Body_cartesian));
     if (!bodies) {
         fprintf(stderr, "Failed to allocate memory for bodies\n");
@@ -135,21 +125,43 @@ int random_simulation(int num_bodies, BarnesHutFunc func, int count_flops) {
     double *fy_a = (double *)calloc(num_bodies, sizeof(double));
     double *fz_a = (double *)calloc(num_bodies, sizeof(double));
 
+    auto counters = perf::CounterDefinition{};
+    auto event_counter = perf::EventCounter{counters};
+
+    try {
+        event_counter.add({"instructions", "cycles", "branches", "branch-misses", "cache-misses", "cache-references"});
+    } catch (std::runtime_error& e) {
+        std::cerr << e.what() << std::endl;
+    }
+
     try {
         event_counter.start();
-    } catch (std::runtime_error& exception) {
-        std::cerr << exception.what() << std::endl;
-        return 1;
+    } catch (std::runtime_error& e) {
+        std::cerr << e.what() << std::endl;
     }
 
     func(bodies, num_bodies, fx_a, fy_a, fz_a);
 
-    try {
-        event_counter.stop();
-    } catch (std::runtime_error& exception) {
-        std::cerr << exception.what() << std::endl;
-        return 1;
+
+    event_counter.stop();
+
+    /// Retrieve the result.
+    const auto result = event_counter.result();
+
+    /// Query result for specific events.
+    const auto cycles = result.get("cycles");
+    std::cout << "Took " << cycles.value() << " cycles" << std::endl;
+
+    /// Or, print all counters.
+    for (const auto [name, value] : result)
+    {
+        std::cout << "Counter " << name << " = " << value << std::endl;
     }
+
+    //// Or, print the results as table.
+    std::cout << result.to_string() << std::endl;
+
+
 
     free(bodies);
     free(fx_a); free(fy_a); free(fz_a);
@@ -214,10 +226,10 @@ Body_cartesian* read_bodies_from_file(const char *filename) {
     fscanf(file, "%f", &epsilon);
     fscanf(file, "%f", &tol);
 
-    // printf("Timesteps: %d\n", n_timesteps);
-    // printf("Time step: %.3f\n", dtime);
-    // printf("Epsilon: %.3f\n", epsilon);
-    // printf("Tolerance: %.1f\n", tol);
+    printf("Timesteps: %d\n", n_timesteps);
+    printf("Time step: %.3f\n", dtime);
+    printf("Epsilon: %.3f\n", epsilon);
+    printf("Tolerance: %.1f\n", tol);
 
     for (int i = 0; i < num_bodies; i++) {
         if (fscanf(file, "%lf %lf %lf %lf %lf %lf %lf",
@@ -387,7 +399,6 @@ int main(int argc, const char **argv) {
                 fprintf(stderr, "Random simulation failed with error code %d\n", ret);
                 return ret;
             }
-            printf("asdfaDDDsdf");
         }
         return 0;
     }
