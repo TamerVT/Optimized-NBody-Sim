@@ -78,7 +78,7 @@ static void quad_polar_bbox(const PolarNode *n, int q,
 
 PolarNode *new_pnode(void)
 {
-    return calloc(1, sizeof(PolarNode));
+    return (PolarNode *)calloc(1, sizeof(PolarNode));
 }
 
 void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, double m)
@@ -210,7 +210,7 @@ static bool verify_tree(const PolarNode *node, const Body *bodies, int n_bodies,
 
 bool check_tree(const PolarNode *root, const Body *bodies, int n_bodies) {
     FLOP(0);
-    bool *visited = calloc(n_bodies, sizeof(bool)); // Track visited bodies
+    bool *visited = (bool *)calloc(n_bodies, sizeof(bool)); // Track visited bodies
     if (!visited) {
         fprintf(stderr, "Error: Memory allocation failed.\n");
         return false;

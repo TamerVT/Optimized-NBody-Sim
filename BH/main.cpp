@@ -12,9 +12,16 @@
 #define CALIBRATE
 
 #include "main.h"
-#include "body.h"
-#include "bh.h"
-#include "bh_simde.h"
+// need for proper linking in C++
+extern "C" {
+    #include "body.h"
+    #include "bh.h"
+    #include "bh_simde.h"
+}
+#ifdef __linux__
+#include <perfcpp/event_counter.h>
+#endif
+
 
 #include "flop_counter.h"
 
@@ -27,10 +34,9 @@ int num_implementations = ARRAY_SIZE(functions);
 
 
 // names of functions
-char *names[] = {
+const char *names[] = {
     "calculate_forces",
-    "calculate_forces_simde",
-
+    "calculate_forces_simde"
 };
 
 static const char *const usages[] = {
@@ -65,19 +71,19 @@ int compare_forces(int num_bodies, double *fx_a, double *fy_a, double *fz_a, dou
 
 
 int test_random2(int n, BarnesHutFunc func1, BarnesHutFunc func2) {
-    double *fx_a = calloc(n, sizeof(double));
-    double *fy_a = calloc(n, sizeof(double));
-    double *fz_a = calloc(n, sizeof(double));
-    double *fx_b = calloc(n, sizeof(double));
-    double *fy_b = calloc(n, sizeof(double));
-    double *fz_b = calloc(n, sizeof(double));
+    double *fx_a = (double *)calloc(n, sizeof(double));
+    double *fy_a = (double *)calloc(n, sizeof(double));
+    double *fz_a = (double *)calloc(n, sizeof(double));
+    double *fx_b = (double *)calloc(n, sizeof(double));
+    double *fy_b = (double *)calloc(n, sizeof(double));
+    double *fz_b = (double *)calloc(n, sizeof(double));
 
     if (!fx_a || !fy_a || !fz_a || !fx_b || !fy_b || !fz_b) {
         fprintf(stderr, "Memory allocation failed\n");
         return -1;
     }
 
-    Body_cartesian *bodies = malloc(n * sizeof(Body_cartesian));
+    Body_cartesian *bodies = (Body_cartesian *)malloc(n * sizeof(Body_cartesian));
     if (!bodies) {
         fprintf(stderr, "Memory allocation failed\n");
         return -1;
@@ -106,7 +112,18 @@ int test_random(int n, BarnesHutFunc func) {
 }
 
 int random_simulation(int num_bodies, BarnesHutFunc func, int count_flops) {
-    Body_cartesian* bodies = malloc(num_bodies * sizeof(Body_cartesian));
+
+    auto counters = perf::CounterDefinition{};
+    auto event_counter = perf::EventCounter{counters};
+
+    try {
+        event_counter.add({"instructions", "cycles", "branches", "branch-misses", "cache-misses", "cache-references"});
+    } catch (std::runtime_error& e) {
+        std::cerr << e.what() << std::endl;
+    }
+
+
+    Body_cartesian* bodies = (Body_cartesian *)malloc(num_bodies * sizeof(Body_cartesian));
     if (!bodies) {
         fprintf(stderr, "Failed to allocate memory for bodies\n");
         return -1;
@@ -114,11 +131,25 @@ int random_simulation(int num_bodies, BarnesHutFunc func, int count_flops) {
 
     get_random_bodies(num_bodies, bodies);
 
-    double *fx_a = calloc(num_bodies, sizeof(double));
-    double *fy_a = calloc(num_bodies, sizeof(double));
-    double *fz_a = calloc(num_bodies, sizeof(double));
+    double *fx_a = (double *)calloc(num_bodies, sizeof(double));
+    double *fy_a = (double *)calloc(num_bodies, sizeof(double));
+    double *fz_a = (double *)calloc(num_bodies, sizeof(double));
+
+    try {
+        event_counter.start();
+    } catch (std::runtime_error& exception) {
+        std::cerr << exception.what() << std::endl;
+        return 1;
+    }
 
     func(bodies, num_bodies, fx_a, fy_a, fz_a);
+
+    try {
+        event_counter.stop();
+    } catch (std::runtime_error& exception) {
+        std::cerr << exception.what() << std::endl;
+        return 1;
+    }
 
     free(bodies);
     free(fx_a); free(fy_a); free(fz_a);
@@ -165,7 +196,7 @@ Body_cartesian* read_bodies_from_file(const char *filename) {
         return NULL;
     }
 
-    Body_cartesian* bodies = malloc(num_bodies * sizeof(Body_cartesian));
+    Body_cartesian* bodies = (Body_cartesian *)malloc(num_bodies * sizeof(Body_cartesian));
     if (!bodies) {
         fprintf(stderr, "Failed to allocate memory for bodies\n");
         fclose(file);
@@ -215,9 +246,9 @@ int file_simulation(const char *path, BarnesHutFunc func, int count_flops) {
         return -1;
     }
 
-    double *fx_a = calloc(num_bodies, sizeof(double));
-    double *fy_a = calloc(num_bodies, sizeof(double));
-    double *fz_a = calloc(num_bodies, sizeof(double));
+    double *fx_a = (double *)calloc(num_bodies, sizeof(double));
+    double *fy_a = (double *)calloc(num_bodies, sizeof(double));
+    double *fz_a = (double *)calloc(num_bodies, sizeof(double));
 
     func(bodies, num_bodies, fx_a, fy_a, fz_a);
 
@@ -230,8 +261,8 @@ int main(int argc, const char **argv) {
 
     // use int for bool as argparse expects sizeof(int)
     // nasty bugs otherwise
-    int random = 0;
-    int run_test = 0;
+    int random = false;
+    int run_test = false;
     int num_bodies = -1;
     int num_iterations = 1;
     const char *path = NULL;
@@ -344,6 +375,22 @@ int main(int argc, const char **argv) {
         return 0;
     }
 
+
+    if (random) {
+        if (num_bodies == -1) {
+            fprintf(stderr, "Number of bodies not specified\n");
+            return 1;
+        }
+        for (int i=0; i<num_iterations; i++){
+            int ret = random_simulation(num_bodies, bh_func, count_flops);
+            if (ret != 0) {
+                fprintf(stderr, "Random simulation failed with error code %d\n", ret);
+                return ret;
+            }
+            printf("asdfaDDDsdf");
+        }
+        return 0;
+    }
 
     printf("No task specified, exiting 👋\n");
 
