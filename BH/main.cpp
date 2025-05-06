@@ -4,12 +4,10 @@
 #include <stdlib.h>
 #include <time.h>
 #include <math.h>
+#include <vector>
+
 
 #include "argparse/argparse.h"
-
-#define NUM_RUNS 2
-// change depending on the system
-#define CALIBRATE
 
 #include "main.h"
 // need for proper linking in C++
@@ -17,13 +15,17 @@ extern "C" {
     #include "body.h"
     #include "bh.h"
     #include "bh_simde.h"
+    #include "flop_counter.h"
 }
+
+#define PERFORMANCE_METRICS
+
 #ifdef __linux__
 #include <perfcpp/event_counter.h>
 #endif
 
-
-#include "flop_counter.h"
+#ifdef __APPLE__
+#endif
 
 BarnesHutFunc functions[] = {
     &calculate_forces,
@@ -70,7 +72,7 @@ int compare_forces(int num_bodies, double *fx_a, double *fy_a, double *fz_a, dou
 }
 
 
-int test_random2(int n, BarnesHutFunc func1, BarnesHutFunc func2) {
+int test(const Body_cartesian *bodies, int n, BarnesHutFunc func1, BarnesHutFunc func2, int num_iterations) {
     double *fx_a = (double *)calloc(n, sizeof(double));
     double *fy_a = (double *)calloc(n, sizeof(double));
     double *fz_a = (double *)calloc(n, sizeof(double));
@@ -83,22 +85,31 @@ int test_random2(int n, BarnesHutFunc func1, BarnesHutFunc func2) {
         return -1;
     }
 
-    Body_cartesian *bodies = (Body_cartesian *)malloc(n * sizeof(Body_cartesian));
-    if (!bodies) {
-        fprintf(stderr, "Memory allocation failed\n");
-        return -1;
-    }
-    get_random_bodies(n, bodies);
+    int comparison = 0;
 
-    func1(bodies, n, fx_a, fy_a, fz_a);
-    func2(bodies, n, fx_b, fy_b, fz_b);
+    for (int i = 0; i < num_iterations; i++) {
+        func1(bodies, n, fx_a, fy_a, fz_a);
+        func2(bodies, n, fx_b, fy_b, fz_b);
 
-    free(bodies);
+        int comp_ret = compare_forces(n, fx_a, fy_a, fz_a, fx_b, fy_b, fz_b);
 
-    int comparison = compare_forces(n, fx_a, fy_a, fz_a, fx_b, fy_b, fz_b);
+        if (comp_ret) {
+            fprintf(stderr, "Force calculation mismatch\n");
+        }
 
-    if (comparison) {
-        fprintf(stderr, "Force calculation mismatch\n");
+        if (comparison == 0 && comp_ret != 0) {
+            comparison = comp_ret;
+        }
+
+        if (i < num_iterations - 1) {
+            // zero out fx_a, fy_a, fz_a, fx_b, fy_b, fz_b
+            memset(fx_a, 0, n * sizeof(double));
+            memset(fy_a, 0, n * sizeof(double));
+            memset(fz_a, 0, n * sizeof(double));
+            memset(fx_b, 0, n * sizeof(double));
+            memset(fy_b, 0, n * sizeof(double));
+            memset(fz_b, 0, n * sizeof(double));
+        }
     }
 
     free(fx_a); free(fy_a); free(fz_a);
@@ -106,25 +117,23 @@ int test_random2(int n, BarnesHutFunc func1, BarnesHutFunc func2) {
     return comparison;
 }
 
-int test_random(int n, BarnesHutFunc func) {
+int test(const Body_cartesian *bodies, int n, BarnesHutFunc func, int num_iterations) {
     BarnesHutFunc base_implementation = functions[0];
-    return test_random2(n, base_implementation, func);
+
+    return test(bodies, n, base_implementation, func, num_iterations);
 }
 
-int random_simulation(int num_bodies, BarnesHutFunc func, int count_flops) {
+int simulation(Body_cartesian *bodies, int n, BarnesHutFunc func, int count_flops, int num_iterations, std::vector<PerformanceMetrics> perf_metrics) {
+    double *fx_a = (double *)calloc(n, sizeof(double));
+    double *fy_a = (double *)calloc(n, sizeof(double));
+    double *fz_a = (double *)calloc(n, sizeof(double));
 
-    Body_cartesian* bodies = (Body_cartesian *)malloc(num_bodies * sizeof(Body_cartesian));
-    if (!bodies) {
-        fprintf(stderr, "Failed to allocate memory for bodies\n");
+    if (!fx_a || !fy_a || !fz_a) {
+        fprintf(stderr, "Failed to allocate memory for forces\n");
         return -1;
     }
 
-    get_random_bodies(num_bodies, bodies);
-
-    double *fx_a = (double *)calloc(num_bodies, sizeof(double));
-    double *fy_a = (double *)calloc(num_bodies, sizeof(double));
-    double *fz_a = (double *)calloc(num_bodies, sizeof(double));
-
+    #ifdef PERFORMANCE_METRICS
     auto counters = perf::CounterDefinition{};
     auto event_counter = perf::EventCounter{counters};
 
@@ -133,41 +142,66 @@ int random_simulation(int num_bodies, BarnesHutFunc func, int count_flops) {
     } catch (std::runtime_error& e) {
         std::cerr << e.what() << std::endl;
     }
+    #endif
 
-    try {
-        event_counter.start();
-    } catch (std::runtime_error& e) {
-        std::cerr << e.what() << std::endl;
+    for (int i=0; i<num_iterations; i++){
+        #ifdef PERFORMANCE_METRICS
+        try {
+            event_counter.start();
+        } catch (std::runtime_error& exception) {
+            std::cerr << exception.what() << std::endl;
+            return 1;
+        }
+        #endif
+
+        func(bodies, n, fx_a, fy_a, fz_a);
+
+        #ifdef PERFORMANCE_METRICS
+        try {
+            event_counter.stop();
+        } catch (std::runtime_error& exception) {
+            std::cerr << exception.what() << std::endl;
+            return 1;
+        }
+
+        // fill the result vector with the event counter results
+        //
+        const auto result = event_counter.result();
+
+        const auto cycles = result.get("cycles");
+        const auto instructions = result.get("instructions");
+
+        PerformanceMetrics metrics;
+
+        if (cycles.has_value() && instructions.has_value()) {
+            printf("%f\n", cycles.value());
+            printf("%f\n", instructions.value());
+
+            metrics.cycles = cycles.value();
+            metrics.instructions = instructions.value();
+        } else {
+            std::cerr << "Error: missing cycles or instructions" << std::endl;
+            return 1;
+        }
+
+        std::cout << metrics.cycles << std::endl;
+
+        perf_metrics.push_back(metrics);
+
+        #endif
+
+
+        if (i < num_iterations - 1) {
+            // zero out fx_a, fy_a, fz_a, fx_b, fy_b, fz_b
+            memset(fx_a, 0, n * sizeof(double));
+            memset(fy_a, 0, n * sizeof(double));
+            memset(fz_a, 0, n * sizeof(double));
+        }
     }
 
-    func(bodies, num_bodies, fx_a, fy_a, fz_a);
-
-
-    event_counter.stop();
-
-    /// Retrieve the result.
-    const auto result = event_counter.result();
-
-    /// Query result for specific events.
-    const auto cycles = result.get("cycles");
-    std::cout << "Took " << cycles.value() << " cycles" << std::endl;
-
-    /// Or, print all counters.
-    for (const auto [name, value] : result)
-    {
-        std::cout << "Counter " << name << " = " << value << std::endl;
-    }
-
-    //// Or, print the results as table.
-    std::cout << result.to_string() << std::endl;
-
-
-
-    free(bodies);
     free(fx_a); free(fy_a); free(fz_a);
     return 0;
 }
-
 
 int get_num_bodies_from_file(const char *path) {
     FILE *file = fopen(path, "r");
@@ -221,52 +255,25 @@ Body_cartesian* read_bodies_from_file(const char *filename) {
     float epsilon;
     float tol;
 
-    fscanf(file, "%d", &n_timesteps);
-    fscanf(file, "%f", &dtime);
-    fscanf(file, "%f", &epsilon);
-    fscanf(file, "%f", &tol);
+    if (fscanf(file, "%d", &n_timesteps) != 1 ||
+        fscanf(file, "%f", &dtime) != 1 ||
+        fscanf(file, "%f", &epsilon) != 1 ||
+        fscanf(file, "%f", &tol) != 1) {
 
-    printf("Timesteps: %d\n", n_timesteps);
-    printf("Time step: %.3f\n", dtime);
-    printf("Epsilon: %.3f\n", epsilon);
-    printf("Tolerance: %.1f\n", tol);
-
-    for (int i = 0; i < num_bodies; i++) {
-        if (fscanf(file, "%lf %lf %lf %lf %lf %lf %lf",
-                   &bodies[i].x, &bodies[i].y, &bodies[i].z,
-                   &bodies[i].x, &bodies[i].x, &bodies[i].x,
-                   &bodies[i].m) != 7) {
-            fprintf(stderr, "Failed to read body %d from file %s\n", i, filename);
-            free(bodies);
-            fclose(file);
-            return NULL;
-        }
+        fprintf(stderr, "Failed to read simulation parameters from file %s\n", filename);
+        free(bodies);
+        fclose(file);
+        return NULL;
     }
 
     fclose(file);
     return bodies;
 }
 
-int file_simulation(const char *path, BarnesHutFunc func, int count_flops) {
-    int num_bodies = get_num_bodies_from_file(path);
-
-    // printf("Number of bodies in file: %d\n", num_bodies);
-
-    Body_cartesian* bodies = read_bodies_from_file(path);
-    if (!bodies) {
-        fprintf(stderr, "Failed to read bodies from file\n");
-        return -1;
+void print_perf_metrics(std::vector<PerformanceMetrics> perf_metrics) {
+    for (const auto &metrics : perf_metrics) {
+        printf("Cycles: %lu, Instructions: %lu\n", metrics.cycles, metrics.instructions);
     }
-
-    double *fx_a = (double *)calloc(num_bodies, sizeof(double));
-    double *fy_a = (double *)calloc(num_bodies, sizeof(double));
-    double *fz_a = (double *)calloc(num_bodies, sizeof(double));
-
-    func(bodies, num_bodies, fx_a, fy_a, fz_a);
-
-    free(bodies);
-    free(fx_a); free(fy_a); free(fz_a);
-    return 0;
 }
 
 int main(int argc, const char **argv) {
@@ -326,11 +333,9 @@ int main(int argc, const char **argv) {
         return 0;
     }
 
-
     if (count_flops) {
         printf("[INFO] Flops counting enabled: don't use for cycle counting\n");
     }
-
 
     BarnesHutFunc bh_func = NULL;
     if (implementation == NULL) {
@@ -357,11 +362,26 @@ int main(int argc, const char **argv) {
         printf("[INFO] Running test with %d bodies\n", num_bodies);
         int ret;
         if (random){
-            for (int i=0; i<num_iterations; i++){
-                ret = test_random(num_bodies, bh_func);
+            Body_cartesian* bodies = (Body_cartesian*)malloc(num_bodies * sizeof(Body_cartesian));
+            if (!bodies) {
+                fprintf(stderr, "Memory allocation failed\n");
+                return 1;
             }
+            get_random_bodies(num_bodies, bodies);
+            ret = test((const Body_cartesian*)bodies, num_bodies, bh_func, num_iterations);
+            free(bodies);
         } else if (path) {
-            // ret = test_file(path, bh_func);
+            int file_num = get_num_bodies_from_file(path);
+            if (file_num<0) {
+                return 1;
+            }
+
+            Body_cartesian *bodies = read_bodies_from_file(path);
+            if (!bodies) {
+                return 1;
+            }
+            ret = test(bodies, file_num, bh_func, num_iterations);
+            free(bodies);
         } else {
             ret = 1;
             printf("[ERROR] Testing must be done with random or file input\n");
@@ -375,31 +395,55 @@ int main(int argc, const char **argv) {
         return ret;
     }
 
+    // vector of PerformanceMetrics
+    std::vector<PerformanceMetrics> perf_metrics(num_iterations);
+
     if (path && !run_test) {
 
-        for (int i=0; i<num_iterations; i++){
-            int ret = file_simulation(path, bh_func, count_flops);
-            if (ret != 0) {
-                fprintf(stderr, "File simulation failed with error code %d\n", ret);
-                return ret;
-            }
+        int num_bodies = get_num_bodies_from_file(path);
+        if (num_bodies < 0) {
+            return 1;
         }
+
+        Body_cartesian *bodies = read_bodies_from_file(path);
+        if (!bodies) {
+            return 1;
+        }
+
+        int ret = simulation(bodies, num_bodies, bh_func, count_flops, num_iterations, perf_metrics);
+        if (ret != 0) {
+            fprintf(stderr, "File simulation failed with error code %d\n", ret);
+            return ret;
+        }
+
+
+        print_perf_metrics(perf_metrics);
         return 0;
     }
-
 
     if (random) {
         if (num_bodies == -1) {
             fprintf(stderr, "Number of bodies not specified\n");
             return 1;
         }
-        for (int i=0; i<num_iterations; i++){
-            int ret = random_simulation(num_bodies, bh_func, count_flops);
-            if (ret != 0) {
-                fprintf(stderr, "Random simulation failed with error code %d\n", ret);
-                return ret;
-            }
+
+        Body_cartesian *bodies = (Body_cartesian *)malloc(num_bodies * sizeof(Body_cartesian));
+        if (!bodies) {
+            fprintf(stderr, "Memory allocation failed\n");
+            return 1;
         }
+        get_random_bodies(num_bodies, bodies);
+
+        int ret = simulation(bodies, num_bodies, bh_func, count_flops, num_iterations, perf_metrics);
+        if (ret != 0) {
+            fprintf(stderr, "Random simulation failed with error code %d\n", ret);
+            free(bodies);
+            return ret;
+        }
+
+        print_perf_metrics(perf_metrics);
+
+        free(bodies);
         return 0;
     }
 
