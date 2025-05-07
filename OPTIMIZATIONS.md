@@ -121,6 +121,7 @@ TODO
 Are floats enough? Maybe only some doubles are needed.
 
 ## Tree construction
+There might be approaches to construct the tree in a vectorization-friendly way: https://link.springer.com/chapter/10.1007/978-3-642-33078-0_6.
 
 Inherently sequential?
 https://github.com/attcs/Octree?tab=readme-ov-file
