@@ -19,6 +19,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     GIT_REPOSITORY "https://github.com/jmuehlig/perf-cpp"
     GIT_TAG "v0.10.0"
     PREFIX "lib/perf-cpp"
+    INSTALL_COMMAND cmake -E echo ""
     )
 
     # Set the include directory for the external project
