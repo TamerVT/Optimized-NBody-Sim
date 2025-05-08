@@ -5,6 +5,8 @@ project(PolarBarnesHut VERSION 1.0 LANGUAGES C CXX)
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED True)
 
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED True)
 
 # Add the executable
 add_executable(PolarBarnesHut main.cpp bh.c bh_simde.c flop_counter.c argparse/argparse.c)
@@ -17,7 +19,6 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     GIT_REPOSITORY "https://github.com/jmuehlig/perf-cpp"
     GIT_TAG "v0.10.0"
     PREFIX "lib/perf-cpp"
-    INSTALL_COMMAND cmake -E echo ""
     )
 
     # Set the include directory for the external project
