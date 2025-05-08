@@ -123,7 +123,7 @@ int test(const Body_cartesian *bodies, int n, BarnesHutFunc func, int num_iterat
     return test(bodies, n, base_implementation, func, num_iterations);
 }
 
-int simulation(Body_cartesian *bodies, int n, BarnesHutFunc func, int count_flops, int num_iterations, std::vector<PerformanceMetrics> perf_metrics) {
+int simulation(Body_cartesian *bodies, int n, BarnesHutFunc func, int count_flops, int num_iterations, std::vector<PerformanceMetrics> &perf_metrics) {
     double *fx_a = (double *)calloc(n, sizeof(double));
     double *fy_a = (double *)calloc(n, sizeof(double));
     double *fz_a = (double *)calloc(n, sizeof(double));
