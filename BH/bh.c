@@ -147,21 +147,42 @@ void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, dou
 void polar_force(PolarNode *n, double xcomp, double ycomp, double zcomp, double m,
                  double *fr, double *fphi, double *ftheta)
 {
-    FLOP(1);
+    FLOP(1); 
     if (n->mass == 0.0) return;
-    if (n->mass == m && n->com_xcomp == xcomp && n->com_ycomp == ycomp && n->com_zcomp == zcomp) return; /* Why do we check for r->mass == m? Does it even matter? */
+    FLOP(6); 
+    if (n->mass == m && n->com_xcomp == xcomp && n->com_ycomp == ycomp && n->com_zcomp == zcomp) return;
 
-    double size = n->r_max - n->r_min;
+    FLOP(1); 
+    double dr = n->r_max - n->r_min; 
+
+    FLOP(2); 
+    double dphi_arc = n->r_max * (n->p_max - n->p_min);
+
+    double max_sin_phi_in_cell;
+    FLOP(5);
+    if (n->p_min <= PI / 2.0 && n->p_max >= PI / 2.0) {
+        max_sin_phi_in_cell = 1.0;
+    } else {
+        max_sin_phi_in_cell = fmax(sin(n->p_min), sin(n->p_max));
+    }
+
+    FLOP(3); 
+    double dtheta_arc = n->r_max * max_sin_phi_in_cell * (n->t_max - n->t_min);
+
+    FLOP(2); 
+    double size = fmax(dr, fmax(dphi_arc, dtheta_arc));
+
     double dist = distance(xcomp, ycomp, zcomp, n->com_xcomp, n->com_ycomp, n->com_zcomp);
 
-    if (size/dist < THETA || (n->child[0] == NULL
-                              && n->child[1] == NULL       /* cell is far enough   */
-                              && n->child[2] == NULL
-                              && n->child[3] == NULL
-                              && n->child[4] == NULL
-                              && n->child[5] == NULL
-                              && n->child[6] == NULL
-                              && n->child[7] == NULL)) {
+    FLOP(2); 
+    if (size / dist < THETA || (n->child[0] == NULL    
+                                     && n->child[1] == NULL
+                                     && n->child[2] == NULL
+                                     && n->child[3] == NULL
+                                     && n->child[4] == NULL
+                                     && n->child[5] == NULL
+                                     && n->child[6] == NULL
+                                     && n->child[7] == NULL)) {
         force(m, xcomp, ycomp, zcomp, n->mass, n->com_xcomp, n->com_ycomp, n->com_zcomp, fr, fphi, ftheta);
     } else {
         for (int i = 0; i < 8; ++i)
