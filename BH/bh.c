@@ -14,27 +14,40 @@ static inline double distance(double x1, double y1, double z1, double x2, double
     return sqrt(dx*dx + dy*dy + dz*dz);
 }
 
-static void force(double m1, double x1, double y1, double z1,
+
+void force(double m1, double x1, double y1, double z1,
                   double m2, double x2, double y2, double z2,
-                  double *fx, double *fy, double *fz)
+                  double *fr, double *fphi, double *ftheta)
 {
-    double r = distance(x1, y1, z1, x2, y2, z2);
+    
+    double r12 = distance(x1, y1, z1, x2, y2, z2); 
 
-    FLOP(17);
-
-    double f = G * m1 * m2 / (r*r + 1e-9);
-
+    FLOP(49);      
+    double inv_r12 = 1.0 / (r12 + 1e-9);      
+    
     double dx = x2 - x1;
     double dy = y2 - y1;
     double dz = z2 - z1;
 
-    double nx = dx / r;
-    double ny = dy / r;
-    double nz = dz / r;
+    double f_mag = G * m1 * m2 * inv_r12 * inv_r12;         
+    double Fx = f_mag * dx * inv_r12;
+    double Fy = f_mag * dy * inv_r12;
+    double Fz = f_mag * dz * inv_r12;
 
-    *fx += nx * f;
-    *fy += ny * f;
-    *fz += nz * f;
+    double r1 = sqrt(x1 * x1 + y1 * y1 + z1 * z1) + 1e-9;   
+    double phi1   = atan2(y1, x1);                          
+    double theta1 = acos(z1 / r1);                          
+
+    double sin_t1 = sin(theta1),  cos_t1 = cos(theta1);
+    double sin_p1 = sin(phi1),    cos_p1 = cos(phi1);
+
+    double Fr     =  Fx * sin_t1 * cos_p1 + Fy * sin_t1 * sin_p1 + Fz * cos_t1;
+    double Fphi   = -Fx * sin_p1            + Fy * cos_p1;
+    double Ftheta =  Fx * cos_t1 * cos_p1 + Fy * cos_t1 * sin_p1 - Fz * sin_t1;
+
+    *fr     += Fr;
+    *fphi   += Fphi;
+    *ftheta += Ftheta;
 }
 
 static int quadrant_polar(const PolarNode *n, double xcomp, double ycomp, double zcomp)
@@ -132,7 +145,7 @@ void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, dou
 }
 
 void polar_force(PolarNode *n, double xcomp, double ycomp, double zcomp, double m,
-                 double *fx, double *fy, double *fz)
+                 double *fr, double *fphi, double *ftheta)
 {
     FLOP(1);
     if (n->mass == 0.0) return;
@@ -149,11 +162,11 @@ void polar_force(PolarNode *n, double xcomp, double ycomp, double zcomp, double 
                               && n->child[5] == NULL
                               && n->child[6] == NULL
                               && n->child[7] == NULL)) {
-        force(m, xcomp, ycomp, zcomp, n->mass, n->com_xcomp, n->com_ycomp, n->com_zcomp, fx, fy, fz);
+        force(m, xcomp, ycomp, zcomp, n->mass, n->com_xcomp, n->com_ycomp, n->com_zcomp, fr, fphi, ftheta);
     } else {
         for (int i = 0; i < 8; ++i)
             if (n->child[i]) {
-                polar_force(n->child[i], xcomp, ycomp, zcomp, m, fx, fy, fz);
+                polar_force(n->child[i], xcomp, ycomp, zcomp, m, fr, fphi, ftheta);
             }
     }
 }
@@ -257,7 +270,7 @@ void fill_space_cartesian(Body_cartesian *bodies, int num_bodies) {
     }
 }
 
-void calculate_forces(const Body_cartesian *bodies, int n_bodies, double *fx, double *fy, double *fz) {
+void calculate_forces(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
     PolarNode *root = new_pnode();
     FLOP(2);
     root->r_min = 0.0; root->r_max = sqrt(2.0);
@@ -270,7 +283,7 @@ void calculate_forces(const Body_cartesian *bodies, int n_bodies, double *fx, do
 
     // calculate forces using the tree
     for (int i = 0; i < n_bodies; ++i) {
-        polar_force(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m, &fx[i], &fy[i], &fz[i]);
+        polar_force(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m, &fr[i], &fphi[i], &ftheta[i]);
     }
 
 }

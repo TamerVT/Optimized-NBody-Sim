@@ -62,9 +62,9 @@ int get_random_bodies(int num_bodies, Body_cartesian *bodies) {
     return 0;
 }
 
-int compare_forces(int num_bodies, double *fx_a, double *fy_a, double *fz_a, double *fx_b, double *fy_b, double *fz_b) {
+int compare_forces(int num_bodies, double *fr_a, double *fphi_a, double *ftheta_a, double *fr_b, double *fphi_b, double *ftheta_b) {
     for (int i = 0; i < num_bodies; i++) {
-        if (fabs(fx_a[i] - fx_b[i]) > EPSILON || fabs(fy_a[i] - fy_b[i]) > EPSILON || fabs(fz_a[i] - fz_b[i]) > EPSILON) {
+        if (fabs(fr_a[i] - fr_b[i]) > EPSILON || fabs(fphi_a[i] - fphi_b[i]) > EPSILON || fabs(ftheta_a[i] - ftheta_b[i]) > EPSILON) {
             return 1;
         }
     }
@@ -73,14 +73,14 @@ int compare_forces(int num_bodies, double *fx_a, double *fy_a, double *fz_a, dou
 
 
 int test(const Body_cartesian *bodies, int n, BarnesHutFunc func1, BarnesHutFunc func2, int num_iterations) {
-    double *fx_a = (double *)calloc(n, sizeof(double));
-    double *fy_a = (double *)calloc(n, sizeof(double));
-    double *fz_a = (double *)calloc(n, sizeof(double));
-    double *fx_b = (double *)calloc(n, sizeof(double));
-    double *fy_b = (double *)calloc(n, sizeof(double));
-    double *fz_b = (double *)calloc(n, sizeof(double));
+    double *fr_a = (double *)calloc(n, sizeof(double));
+    double *fphi_a = (double *)calloc(n, sizeof(double));
+    double *ftheta_a = (double *)calloc(n, sizeof(double));
+    double *fr_b = (double *)calloc(n, sizeof(double));
+    double *fphi_b = (double *)calloc(n, sizeof(double));
+    double *ftheta_b = (double *)calloc(n, sizeof(double));
 
-    if (!fx_a || !fy_a || !fz_a || !fx_b || !fy_b || !fz_b) {
+    if (!fr_a || !fphi_a || !ftheta_a || !fr_b || !fphi_b || !ftheta_b) {
         fprintf(stderr, "Memory allocation failed\n");
         return -1;
     }
@@ -88,10 +88,10 @@ int test(const Body_cartesian *bodies, int n, BarnesHutFunc func1, BarnesHutFunc
     int comparison = 0;
 
     for (int i = 0; i < num_iterations; i++) {
-        func1(bodies, n, fx_a, fy_a, fz_a);
-        func2(bodies, n, fx_b, fy_b, fz_b);
+        func1(bodies, n, fr_a, fphi_a, ftheta_a);
+        func2(bodies, n, fr_b, fphi_b, ftheta_b);
 
-        int comp_ret = compare_forces(n, fx_a, fy_a, fz_a, fx_b, fy_b, fz_b);
+        int comp_ret = compare_forces(n, fr_a, fphi_a, ftheta_a, fr_b, fphi_b, ftheta_b);
 
         if (comp_ret) {
             fprintf(stderr, "Force calculation mismatch\n");
@@ -102,18 +102,18 @@ int test(const Body_cartesian *bodies, int n, BarnesHutFunc func1, BarnesHutFunc
         }
 
         if (i < num_iterations - 1) {
-            // zero out fx_a, fy_a, fz_a, fx_b, fy_b, fz_b
-            memset(fx_a, 0, n * sizeof(double));
-            memset(fy_a, 0, n * sizeof(double));
-            memset(fz_a, 0, n * sizeof(double));
-            memset(fx_b, 0, n * sizeof(double));
-            memset(fy_b, 0, n * sizeof(double));
-            memset(fz_b, 0, n * sizeof(double));
+            // zero out fr_a, fphi_a, ftheta_a, fr_b, fphi_b, ftheta_b
+            memset(fr_a, 0, n * sizeof(double));
+            memset(fphi_a, 0, n * sizeof(double));
+            memset(ftheta_a, 0, n * sizeof(double));
+            memset(fr_b, 0, n * sizeof(double));
+            memset(fphi_b, 0, n * sizeof(double));
+            memset(ftheta_b, 0, n * sizeof(double));
         }
     }
 
-    free(fx_a); free(fy_a); free(fz_a);
-    free(fx_b); free(fy_b); free(fz_b);
+    free(fr_a); free(fphi_a); free(ftheta_a);
+    free(fr_b); free(fphi_b); free(ftheta_b);
     return comparison;
 }
 
@@ -124,11 +124,11 @@ int test(const Body_cartesian *bodies, int n, BarnesHutFunc func, int num_iterat
 }
 
 int simulation(Body_cartesian *bodies, int n, BarnesHutFunc func, int count_flops, int num_iterations, std::vector<PerformanceMetrics> &perf_metrics) {
-    double *fx_a = (double *)calloc(n, sizeof(double));
-    double *fy_a = (double *)calloc(n, sizeof(double));
-    double *fz_a = (double *)calloc(n, sizeof(double));
+    double *fr_a = (double *)calloc(n, sizeof(double));
+    double *fphi_a = (double *)calloc(n, sizeof(double));
+    double *ftheta_a = (double *)calloc(n, sizeof(double));
 
-    if (!fx_a || !fy_a || !fz_a) {
+    if (!fr_a || !fphi_a || !ftheta_a) {
         fprintf(stderr, "Failed to allocate memory for forces\n");
         return -1;
     }
@@ -154,7 +154,7 @@ int simulation(Body_cartesian *bodies, int n, BarnesHutFunc func, int count_flop
         }
         #endif
 
-        func(bodies, n, fx_a, fy_a, fz_a);
+        func(bodies, n, fr_a, fphi_a, ftheta_a);
 
         #ifdef PERFORMANCE_METRICS
         try {
@@ -192,14 +192,14 @@ int simulation(Body_cartesian *bodies, int n, BarnesHutFunc func, int count_flop
 
 
         if (i < num_iterations - 1) {
-            // zero out fx_a, fy_a, fz_a, fx_b, fy_b, fz_b
-            memset(fx_a, 0, n * sizeof(double));
-            memset(fy_a, 0, n * sizeof(double));
-            memset(fz_a, 0, n * sizeof(double));
+            // zero out fr_a, fphi_a, ftheta_a, fr_b, fphi_b, ftheta_b
+            memset(fr_a, 0, n * sizeof(double));
+            memset(fphi_a, 0, n * sizeof(double));
+            memset(ftheta_a, 0, n * sizeof(double));
         }
     }
 
-    free(fx_a); free(fy_a); free(fz_a);
+    free(fr_a); free(fphi_a); free(ftheta_a);
     return 0;
 }
 

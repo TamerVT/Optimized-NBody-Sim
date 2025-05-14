@@ -16,7 +16,7 @@ struct PerformanceMetrics {
 
 int get_random_bodies(int num_bodies, Body_cartesian *bodies);
 
-int compare_forces(int num_bodies, double* fx_a, double* fy_a, double* fz_a, double* fx_b, double* fy_b, double* fz_b);
+int compare_forces(int num_bodies, double* fr_a, double* fphi_a, double* ftheta_a, double* fr_b, double* fphi_b, double* ftheta_b);
 
 int test(const Body_cartesian *bodies, int num_bodies, BarnesHutFunc func, int num_iterations);
 int test(const Body_cartesian *bodies, int num_bodies, BarnesHutFunc func1, BarnesHutFunc func2, int num_iterations);
