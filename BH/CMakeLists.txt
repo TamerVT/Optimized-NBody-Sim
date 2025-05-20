@@ -1,92 +1,105 @@
 cmake_minimum_required(VERSION 3.10)
-
-# Set the project name and version
 project(PolarBarnesHut VERSION 1.0 LANGUAGES C CXX)
+
+# C and C++ standards
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED True)
-
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
-# Add the executable
-add_executable(PolarBarnesHut main.cpp bh.c bh_simde.c flop_counter.c argparse/argparse.c)
+# Add SIMDe
+include(FetchContent)
+FetchContent_Declare(
+    simde
+    GIT_REPOSITORY https://github.com/simd-everywhere/simde.git
+    GIT_TAG v0.7.6
+)
+FetchContent_MakeAvailable(simde)
 
+# 1) Build the Barnes–Hut core as a static library
+add_library(bh_core STATIC
+    bh.c
+    flop_counter.c
+    argparse/argparse.c
+)
+# Make headers in the project root available to consumers
+target_include_directories(bh_core PUBLIC
+    ${PROJECT_SOURCE_DIR}
+    ${simde_SOURCE_DIR}
+)
+
+# 2) Build the main executable and link against bh_core
+add_executable(PolarBarnesHut
+    main.cpp
+)
+target_link_libraries(PolarBarnesHut PRIVATE
+    bh_core
+    m              # math library
+)
+
+# 3) On Linux, fetch and link perf-cpp for performance metrics
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(ExternalProject)
-
     ExternalProject_Add(
-    perf-cpp-external
-    GIT_REPOSITORY "https://github.com/jmuehlig/perf-cpp"
-    GIT_TAG "v0.10.0"
-    PREFIX "lib/perf-cpp"
-    INSTALL_COMMAND cmake -E echo ""
+        perf-cpp-external
+        GIT_REPOSITORY "https://github.com/jmuehlig/perf-cpp"
+        GIT_TAG        "v0.10.0"
+        PREFIX         "${CMAKE_BINARY_DIR}/lib/perf-cpp"
+        INSTALL_COMMAND cmake -E echo ""
     )
-
-    # Set the include directory for the external project
-    include_directories("${CMAKE_BINARY_DIR}/lib/perf-cpp/src/perf-cpp-external/include")
-
-    # Ensure the external project is downloaded before the main target
+    # Include perf-cpp headers
+    include_directories(
+        "${CMAKE_BINARY_DIR}/lib/perf-cpp/src/perf-cpp-external/include"
+    )
+    # Ensure we build perf-cpp before our executable
     add_dependencies(PolarBarnesHut perf-cpp-external)
-    target_link_libraries(PolarBarnesHut PRIVATE "${CMAKE_BINARY_DIR}/lib/perf-cpp/src/perf-cpp-external-build/libperf-cpp.a")
-
+    # Link the perf-cpp static library
+    target_link_libraries(PolarBarnesHut PRIVATE
+        "${CMAKE_BINARY_DIR}/lib/perf-cpp/src/perf-cpp-external-build/libperf-cpp.a"
+    )
 endif()
 
-# Set a default build type if none was specified
+# 4) Default build type
 if(NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE Release CACHE STRING "Choose the type of build (Release or Debug)" FORCE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Choose the type of build" FORCE)
 endif()
 
-# Add compile options for all targets
+# 5) Compile options per configuration
 add_compile_options("$<$<CONFIG:Debug>:-g;-O0>")
 add_compile_options("$<$<CONFIG:Release>:-O3>")
 
-
-# Include directories
-target_include_directories(PolarBarnesHut PRIVATE ${PROJECT_SOURCE_DIR})
-
-# Optionally, you can specify compiler flags or link libraries here if needed
-target_link_libraries(PolarBarnesHut PRIVATE m)
-
-
-# Detect the compiler and set appropriate flags
+# 6) Compiler‐specific flags
 if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     message(STATUS "Using GCC")
-    # Set GCC-specific flags here if needed
-    target_compile_options(PolarBarnesHut PRIVATE
+    target_compile_options(bh_core PRIVATE
         -fno-tree-vectorize
         -march=native
     )
 elseif (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     message(STATUS "Using Clang")
-    # Set Clang-specific flags
-    target_compile_options(PolarBarnesHut PRIVATE
+    target_compile_options(bh_core PRIVATE
         -fno-vectorize
         -fno-slp-vectorize
     )
 elseif (CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
     message(STATUS "Using Apple Clang")
-    # Set Apple Clang-specific flags
-    target_compile_options(PolarBarnesHut PRIVATE
+    target_compile_options(bh_core PRIVATE
         -fno-vectorize
         -fno-slp-vectorize
         -march=native
     )
 else()
-    message(FATAL_ERROR "Unsupported compiler")
+    message(FATAL_ERROR "Unsupported compiler: ${CMAKE_CXX_COMPILER_ID}")
 endif()
 
-# Add more warnings
+# 7) Extra warnings
 add_compile_options(-Wall -Wextra)
 
-message(STATUS "Build type: ${CMAKE_BUILD_TYPE}")
-
-# Specify the C standard
-
-
-if(APPLE)
-    # Add the include directory for SIMDe headers
-    include_directories(/opt/homebrew/include)
-endif()
-
-# so Zed picks up external libraries, creates compile_commands.json
+# 8) Export compile_commands.json for IDEs
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# 9) Enable testing and pull in the tests/ subdirectory
+enable_testing()
+find_package(GTest REQUIRED)
+include_directories(${GTEST_INCLUDE_DIRS})
+add_subdirectory(tests)
