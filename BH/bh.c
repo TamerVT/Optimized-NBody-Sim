@@ -53,11 +53,10 @@ void force(double m1, double x1, double y1, double z1,
 static int quadrant_polar(const PolarNode *n, double xcomp, double ycomp, double zcomp)
 {
     FLOP(23);
-    double r = sqrt(xcomp*xcomp + ycomp*ycomp + zcomp*zcomp);
+    double r = sqrt(xcomp*xcomp + ycomp*ycomp + zcomp*zcomp) + 1e-9;
     double theta = atan2(ycomp, xcomp);
     double phi = acos(zcomp/r);
     if (theta < 0) theta += 2*PI;
-    if (phi < 0) phi += 2*PI;
 
     double r_mid = 0.5*(n->r_min + n->r_max);
     double t_mid = 0.5*(n->t_min + n->t_max);
@@ -294,7 +293,7 @@ void fill_space_cartesian(Body_cartesian *bodies, int num_bodies) {
 void calculate_forces(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
     PolarNode *root = new_pnode();
     FLOP(2);
-    root->r_min = 0.0; root->r_max = sqrt(2.0);
+    root->r_min = 0.0; root->r_max = sqrt(3.0);
     root->t_min = 0.0; root->t_max = 2*PI;
     root->p_min = 0.0; root->p_max = PI;
 
