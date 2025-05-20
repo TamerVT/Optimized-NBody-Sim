@@ -290,6 +290,16 @@ void fill_space_cartesian(Body_cartesian *bodies, int num_bodies) {
     }
 }
 
+void free_tree(PolarNode *node) {
+    if (!node) return;
+    for (int i = 0; i < 8; ++i) {
+        if (node->child[i]) {
+            free_tree(node->child[i]);
+        }
+    }
+    free(node);
+}
+
 void calculate_forces(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
     PolarNode *root = new_pnode();
     FLOP(2);
@@ -306,4 +316,5 @@ void calculate_forces(const Body_cartesian *bodies, int n_bodies, double *fr, do
         polar_force(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m, &fr[i], &fphi[i], &ftheta[i]);
     }
 
+    free_tree(root); // Free the tree after use
 }

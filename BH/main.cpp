@@ -16,6 +16,7 @@ extern "C" {
     #include "bh.h"
     #include "bh_simde.h"
     #include "flop_counter.h"
+    #include "brute_wrapper.h"
 }
 
 #define PERFORMANCE_METRICS
@@ -30,6 +31,7 @@ extern "C" {
 BarnesHutFunc functions[] = {
     &calculate_forces,
     &calculate_forces_simde,
+    &brute_wrapper
 
 };
 int num_implementations = ARRAY_SIZE(functions);
@@ -38,7 +40,8 @@ int num_implementations = ARRAY_SIZE(functions);
 // names of functions
 const char *names[] = {
     "calculate_forces",
-    "calculate_forces_simde"
+    "calculate_forces_simde",
+    "exact_brute"
 };
 
 static const char *const usages[] = {
@@ -65,10 +68,21 @@ int get_random_bodies(int num_bodies, Body_cartesian *bodies) {
 int compare_forces(int num_bodies, double *fr_a, double *fphi_a, double *ftheta_a, double *fr_b, double *fphi_b, double *ftheta_b) {
     for (int i = 0; i < num_bodies; i++) {
         if (fabs(fr_a[i] - fr_b[i]) > EPSILON || fabs(fphi_a[i] - fphi_b[i]) > EPSILON || fabs(ftheta_a[i] - ftheta_b[i]) > EPSILON) {
+           // print difference
+            printf("Difference in forces for body %d: fr_a = %f, fr_b = %f, fphi_a = %f, fphi_b = %f, ftheta_a = %f, ftheta_b = %f\n",
+                i, fr_a[i], fr_b[i], fphi_a[i], fphi_b[i], ftheta_a[i], ftheta_b[i]);
             return 1;
         }
     }
     return 0;
+}
+
+const char* bh_name_of(BarnesHutFunc f) {
+    for (int i = 0; i < num_implementations; ++i) {
+        if (functions[i] == f)
+            return names[i];
+    }
+    return "<unknown>";
 }
 
 
@@ -79,6 +93,11 @@ int test(const Body_cartesian *bodies, int n, BarnesHutFunc func1, BarnesHutFunc
     double *fr_b = (double *)calloc(n, sizeof(double));
     double *fphi_b = (double *)calloc(n, sizeof(double));
     double *ftheta_b = (double *)calloc(n, sizeof(double));
+
+    // print names of the functions
+    printf("Comparing [%s]  vs  [%s]\n",
+        bh_name_of(func1),
+        bh_name_of(func2));
 
     if (!fr_a || !fphi_a || !ftheta_a || !fr_b || !fphi_b || !ftheta_b) {
         fprintf(stderr, "Memory allocation failed\n");
@@ -229,46 +248,107 @@ int get_num_bodies_from_file(const char *path) {
 // 0.5
 // 1.0E-04 5.2131E-03 3.3826E-01 -4.1684E-01 -3.5239E-01 2.0666E-01 6.3292E-01
 Body_cartesian* read_bodies_from_file(const char *filename) {
-    FILE *file = fopen(filename, "r");
+    FILE *file = std::fopen(filename, "r");
     if (!file) {
-        fprintf(stderr, "Failed to open file %s\n", filename);
-        return NULL;
+        std::perror("fopen");
+        return nullptr;
     }
 
-    int num_bodies;
-    if (fscanf(file, "%d", &num_bodies) != 1) {
-        fprintf(stderr, "Failed to read number of bodies from file %s\n", filename);
-        fclose(file);
-        return NULL;
+    char line[512];
+    int    num_bodies, n_timesteps;
+    double dtime, epsilon, tol;
+
+    // --- Read the header with fgets+sscanf ---
+    if (!std::fgets(line, sizeof(line), file) ||
+        std::sscanf(line, "%d", &num_bodies) != 1) {
+        std::fprintf(stderr, "Error: could not read num_bodies from header\n");
+        std::fclose(file);
+        return nullptr;
+    }
+    if (!std::fgets(line, sizeof(line), file) ||
+        std::sscanf(line, "%d", &n_timesteps) != 1) {
+        std::fprintf(stderr, "Error: could not read n_timesteps from header\n");
+        std::fclose(file);
+        return nullptr;
+    }
+    if (!std::fgets(line, sizeof(line), file) ||
+        std::sscanf(line, "%lf", &dtime) != 1) {
+        std::fprintf(stderr, "Error: could not read dtime from header\n");
+        std::fclose(file);
+        return nullptr;
+    }
+    if (!std::fgets(line, sizeof(line), file) ||
+        std::sscanf(line, "%lf", &epsilon) != 1) {
+        std::fprintf(stderr, "Error: could not read epsilon from header\n");
+        std::fclose(file);
+        return nullptr;
+    }
+    if (!std::fgets(line, sizeof(line), file) ||
+        std::sscanf(line, "%lf", &tol) != 1) {
+        std::fprintf(stderr, "Error: could not read tol from header\n");
+        std::fclose(file);
+        return nullptr;
     }
 
-    Body_cartesian* bodies = (Body_cartesian *)malloc(num_bodies * sizeof(Body_cartesian));
+
+    // --- Allocate the array ---
+    Body_cartesian *bodies =
+        (Body_cartesian*)std::calloc(num_bodies, sizeof(Body_cartesian));
     if (!bodies) {
-        fprintf(stderr, "Failed to allocate memory for bodies\n");
-        fclose(file);
-        return NULL;
+        std::perror("calloc");
+        std::fclose(file);
+        return nullptr;
     }
 
-    // read 4 integers
-    int n_timesteps;
-    float dtime;
-    float epsilon;
-    float tol;
+    // --- Read each body line-by-line ---
+    int count = 0;
+    int lineno = 5;  // we’ve already consumed 5 header lines
+    while (count < num_bodies && std::fgets(line, sizeof(line), file)) {
+        ++lineno;
+        // skip empty or whitespace-only lines
+        char *p = line;
+        while (*p && isspace(*p)) ++p;
+        if (*p == '\0') continue;
 
-    if (fscanf(file, "%d", &n_timesteps) != 1 ||
-        fscanf(file, "%f", &dtime) != 1 ||
-        fscanf(file, "%f", &epsilon) != 1 ||
-        fscanf(file, "%f", &tol) != 1) {
+        double m, x, y, z, vx, vy, vz;
+        int got = std::sscanf(
+            line,
+            "%lf %lf %lf %lf %*lf %*lf %*lf",
+            &m, &x, &y, &z
+        );
 
-        fprintf(stderr, "Failed to read simulation parameters from file %s\n", filename);
-        free(bodies);
-        fclose(file);
-        return NULL;
+        if (got != 4) {
+            std::fprintf(stderr,
+                "Error: malformed body line at %d (got %d of 7 fields):\n"
+                "  \"%s\"\n",
+                lineno, got, line);
+            std::free(bodies);
+            std::fclose(file);
+            return nullptr;
+        }
+
+        bodies[count].m = m;
+        bodies[count].x = x;
+        bodies[count].y = y;
+        bodies[count].z = z;
+        ++count;
+
     }
 
-    fclose(file);
+    if (count != num_bodies) {
+        std::fprintf(stderr,
+            "Error: expected %d bodies, but only read %d lines\n",
+            num_bodies, count);
+        std::free(bodies);
+        std::fclose(file);
+        return nullptr;
+    }
+
+    std::fclose(file);
     return bodies;
 }
+
+
 
 void print_perf_metrics(std::vector<PerformanceMetrics> perf_metrics) {
     for (const auto &metrics : perf_metrics) {
@@ -362,7 +442,7 @@ int main(int argc, const char **argv) {
         printf("[INFO] Running test with %d bodies\n", num_bodies);
         int ret;
         if (random){
-            Body_cartesian* bodies = (Body_cartesian*)malloc(num_bodies * sizeof(Body_cartesian));
+            Body_cartesian* bodies = (Body_cartesian*)calloc(num_bodies, sizeof(Body_cartesian));
             if (!bodies) {
                 fprintf(stderr, "Memory allocation failed\n");
                 return 1;
@@ -373,14 +453,23 @@ int main(int argc, const char **argv) {
         } else if (path) {
             int file_num = get_num_bodies_from_file(path);
             if (file_num<0) {
+                printf("[ERROR] Failed to read number of bodies from file\n");
                 return 1;
             }
 
             Body_cartesian *bodies = read_bodies_from_file(path);
+
             if (!bodies) {
+                printf("[ERROR] Failed to read bodies from file\n");
                 return 1;
             }
             ret = test(bodies, file_num, bh_func, num_iterations);
+            printf("[INFO] Test result: %d\n", ret);
+            if (ret != 0) {
+                printf("[ERROR] Test failed\n");
+            } else {
+                printf("[INFO] Test passed\n");
+            }
             free(bodies);
         } else {
             ret = 1;
@@ -427,7 +516,7 @@ int main(int argc, const char **argv) {
             return 1;
         }
 
-        Body_cartesian *bodies = (Body_cartesian *)malloc(num_bodies * sizeof(Body_cartesian));
+        Body_cartesian *bodies = (Body_cartesian *)calloc(num_bodies, sizeof(Body_cartesian));
         if (!bodies) {
             fprintf(stderr, "Memory allocation failed\n");
             return 1;
