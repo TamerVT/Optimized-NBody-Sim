@@ -7,18 +7,21 @@
 /* single global counter (instantiated in flop_counter.c) */
 extern uint64_t flop_count;
 
-/* run-time switch */
-extern int flop_enabled;
+#ifdef DISABLE_FLOP_COUNT
 
-#define FLOP(N)                                           \
-    do {                                                  \
-        if (__builtin_expect(flop_enabled, 0))            \
-            flop_count += (uint64_t)(N);                  \
-    } while (0)
+  /* completely no-op when disabled at compile time */
+  #define FLOP(N)    do { (void)(N); } while (0)
+
+#else
+
+  /* always accumulate N flops into the counter */
+  #define FLOP(N)    do { flop_count += (uint64_t)(N); } while (0)
+
+#endif  /* DISABLE_FLOP_COUNT */
 
 /* inline helper routines */
-static inline void     flop_reset(void)          { flop_count = 0ULL; }
-static inline uint64_t flop_read (void)          { return flop_count; }
-static inline uint64_t flop_take (void)          { uint64_t t = flop_count; flop_count = 0ULL; return t; }
+static inline void     flop_reset(void)     { flop_count = 0ULL; }
+static inline uint64_t flop_read (void)     { return flop_count; }
+static inline uint64_t flop_take (void)     { uint64_t t = flop_count; flop_count = 0ULL; return t; }
 
 #endif /* FLOP_COUNTER_H */
