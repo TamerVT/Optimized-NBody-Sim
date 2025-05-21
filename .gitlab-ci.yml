@@ -32,6 +32,17 @@ variables:
         ./PolarBarnesHut --random -t -n ${NUM_BODIES}
       fi
 
+.simulation_template: &simulation_template
+  stage: simulation
+  script:
+    - cd BH/build_${ARCH}_${COMPILER}
+    - |
+      if [[ " ${CI_RUNNER_TAGS[*]} " =~ " neon " ]]; then
+        taskset -c ${CPU_CORE} ./PolarBarnesHut --random -n ${NUM_BODIES} -i calculate_forces
+      else
+        ./PolarBarnesHut --random -n ${NUM_BODIES} -i calculate_forces
+      fi
+
 # AVX Jobs
 build_avx_gcc:
   <<: *job_template
@@ -134,3 +145,19 @@ test_neon_clang:
   variables:
     ARCH: neon
     COMPILER: clang
+
+# simulate on neon clang
+simulation_neon_clang:
+  <<: *job_template
+  <<: *simulation_template
+  tags:
+    - neon
+  dependencies:
+    - build_neon_clang
+  needs:
+    - job: build_neon_clang
+      artifacts: true
+  variables:
+    ARCH: neon
+    COMPILER: clang
+
