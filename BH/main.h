@@ -46,8 +46,8 @@ const auto cycles = result.get("cycles"); \
 const auto instructions = result.get("instructions"); \
 long cycles_value, instructions_value; \
 if (cycles.has_value() && instructions.has_value()) { \
-    printf("%f\n", cycles.value()); \
-    printf("%f\n", instructions.value()); \
+    cycles_value = cycles.value(); \
+    instructions_value = instructions.value(); \
 } else { \
     std::cerr << "Error: missing cycles or instructions" << std::endl; \
     return 1; \

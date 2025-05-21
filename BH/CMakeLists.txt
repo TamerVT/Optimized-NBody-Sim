@@ -8,6 +8,13 @@ set(CMAKE_C_STANDARD_REQUIRED True)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
+# so Zed picks up external libraries, creates compile_commands.json
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+
+# Add the executable
+add_executable(PolarBarnesHut main.cpp bh.c bh_blocked_traversal.c bh_simde.c flop_counter.c argparse/argparse.c ExactForces3d.c brute_wrapper.c)
+
 # Optionally turn flop counting on/off for the second target
 # (the first target always has counting enabled)
 option(ENABLE_FLOP_COUNTER "Enable FLOP counter in build" ON)
@@ -31,6 +38,7 @@ add_executable(PolarBarnesHut_flop ${SOURCES})
 add_executable(PolarBarnesHut ${SOURCES})
 # inject macro to turn FLOP(...) into a no-op
 target_compile_definitions(PolarBarnesHut PRIVATE DISABLE_FLOP_COUNT)
+
 
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -121,13 +129,8 @@ add_compile_options(-Wall -Wextra)
 
 message(STATUS "Build type: ${CMAKE_BUILD_TYPE}")
 
-# Specify the C standard
-
 
 if(APPLE)
     # Add the include directory for SIMDe headers
     include_directories(/opt/homebrew/include)
 endif()
-
-# so Zed picks up external libraries, creates compile_commands.json
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
