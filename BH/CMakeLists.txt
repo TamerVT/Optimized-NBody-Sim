@@ -9,7 +9,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
 # Add the executable
-add_executable(PolarBarnesHut main.cpp bh.c bh_simde.c flop_counter.c argparse/argparse.c ExactForces3d.c brute_wrapper.c)
+add_executable(PolarBarnesHut main.cpp bh.c bh_blocked_traversal.c bh_simde.c flop_counter.c argparse/argparse.c ExactForces3d.c brute_wrapper.c)
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(ExternalProject)

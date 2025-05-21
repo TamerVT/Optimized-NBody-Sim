@@ -15,6 +15,7 @@ void polar_force(PolarNode *n, double xcomp, double ycomp, double zcomp, double 
 void fill_space(Body *bodies, int num_bodies);
 void fill_space_cartesian(Body_cartesian *bodies, int num_bodies);
 bool check_tree(const PolarNode *root, const Body *bodies, int n_bodies);
+void free_tree(PolarNode *root);
 
 void calculate_forces(const Body_cartesian *bodies, int num_bodies, double *fr, double *fphi, double *ftheta);
 #endif // POLAR_TREE_H

@@ -14,6 +14,7 @@
 extern "C" {
     #include "body.h"
     #include "bh.h"
+    #include "bh_blocked_traversal.h"
     #include "bh_simde.h"
     #include "flop_counter.h"
     #include "brute_wrapper.h"
@@ -31,6 +32,7 @@ extern "C" {
 BarnesHutFunc functions[] = {
     &calculate_forces,
     &calculate_forces_simde,
+    &calculate_forces_blocked_traversal,
     &brute_wrapper
 
 };
@@ -41,6 +43,7 @@ int num_implementations = ARRAY_SIZE(functions);
 const char *names[] = {
     "calculate_forces",
     "calculate_forces_simde",
+    "blocked_traversal",
     "exact_brute"
 };
 
@@ -153,60 +156,38 @@ int simulation(Body_cartesian *bodies, int n, BarnesHutFunc func, int count_flop
     }
 
     #ifdef PERFORMANCE_METRICS
-    auto counters = perf::CounterDefinition{};
-    auto event_counter = perf::EventCounter{counters};
-
-    try {
-        event_counter.add({"instructions", "cycles", "branches", "branch-misses", "cache-misses", "cache-references"});
-    } catch (std::runtime_error& e) {
-        std::cerr << e.what() << std::endl;
-    }
+    #ifdef __linux__
+    PERF_SETUP_LINUX
+    #endif
+    #ifdef __APPLE__
+    PERF_SETUP_APPLE
+    #endif
     #endif
 
     for (int i=0; i<num_iterations; i++){
         #ifdef PERFORMANCE_METRICS
-        try {
-            event_counter.start();
-        } catch (std::runtime_error& exception) {
-            std::cerr << exception.what() << std::endl;
-            return 1;
-        }
+        #ifdef __linux__
+        PERF_START_LINUX
+        #endif
+        #ifdef __APPLE__
+        PERF_START_APPLE
+        #endif
         #endif
 
         func(bodies, n, fr_a, fphi_a, ftheta_a);
 
         #ifdef PERFORMANCE_METRICS
-        try {
-            event_counter.stop();
-        } catch (std::runtime_error& exception) {
-            std::cerr << exception.what() << std::endl;
-            return 1;
-        }
-
-        // fill the result vector with the event counter results
-        //
-        const auto result = event_counter.result();
-
-        const auto cycles = result.get("cycles");
-        const auto instructions = result.get("instructions");
+        #ifdef __linux__
+        PERF_STOP_LINUX
+        #endif
+        #ifdef __APPLE__
+        PERF_STOP_APPLE
+        #endif
 
         PerformanceMetrics metrics;
-
-        if (cycles.has_value() && instructions.has_value()) {
-            printf("%f\n", cycles.value());
-            printf("%f\n", instructions.value());
-
-            metrics.cycles = cycles.value();
-            metrics.instructions = instructions.value();
-        } else {
-            std::cerr << "Error: missing cycles or instructions" << std::endl;
-            return 1;
-        }
-
-        std::cout << metrics.cycles << std::endl;
-
-        perf_metrics.push_back(metrics);
-
+        metrics.cycles = cycles_value;
+        metrics.instructions = instructions_value;
+        perf_metrics[i] = metrics;
         #endif
 
 
@@ -347,7 +328,6 @@ Body_cartesian* read_bodies_from_file(const char *filename) {
     std::fclose(file);
     return bodies;
 }
-
 
 
 void print_perf_metrics(std::vector<PerformanceMetrics> perf_metrics) {
