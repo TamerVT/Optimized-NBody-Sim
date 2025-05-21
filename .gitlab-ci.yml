@@ -40,8 +40,15 @@ variables:
     - |
       if [[ " ${CI_RUNNER_TAGS[*]} " =~ " neon " ]]; then
         taskset -c ${CPU_CORE} ./PolarBarnesHut --random -n ${NUM_BODIES} -i calculate_forces
+<<<<<<< HEAD
       else
         ./PolarBarnesHut --random -n ${NUM_BODIES} -i calculate_forces
+=======
+        taskset -c ${CPU_CORE} ./PolarBarnesHut_flop -c --random -n ${NUM_BODIES} -i calculate_forces
+      else
+        ./PolarBarnesHut --random -n ${NUM_BODIES} -i calculate_forces
+        ./PolarBarnesHut_flop -c --random -n ${NUM_BODIES} -i calculate_forces
+>>>>>>> 43350ff (update)
       fi
 
 # AVX Jobs
