@@ -1,6 +1,7 @@
 stages:
   - build
   - test
+  - simulation
 
 variables:
   CMAKE_BUILD_TYPE: Release
