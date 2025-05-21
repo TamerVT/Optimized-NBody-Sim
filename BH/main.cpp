@@ -20,7 +20,7 @@ extern "C" {
     #include "brute_wrapper.h"
 }
 
-//#define PERFORMANCE_METRICS
+#define PERFORMANCE_METRICS
 
 #ifdef __linux__
 #include <perfcpp/event_counter.h>
@@ -145,7 +145,7 @@ int test(const Body_cartesian *bodies, int n, BarnesHutFunc func, int num_iterat
     return test(bodies, n, base_implementation, func, num_iterations);
 }
 
-int simulation(Body_cartesian *bodies, int n, BarnesHutFunc func, int count_flops, int num_iterations, std::vector<PerformanceMetrics> &perf_metrics) {
+int simulation(Body_cartesian *bodies, int n, BarnesHutFunc func, int count_flops, int num_iterations, std::vector<PerformanceMetrics> &perf_metrics, std::vector<uint64_t> &flop_metrics) {
     double *fr_a = (double *)calloc(n, sizeof(double));
     double *fphi_a = (double *)calloc(n, sizeof(double));
     double *ftheta_a = (double *)calloc(n, sizeof(double));
@@ -165,13 +165,10 @@ int simulation(Body_cartesian *bodies, int n, BarnesHutFunc func, int count_flop
     #endif
 
     for (int i=0; i<num_iterations; i++){
-<<<<<<< HEAD
-=======
         if (count_flops) {
             flop_reset();
         }
 
->>>>>>> 43350ff (update)
         #ifdef PERFORMANCE_METRICS
         #ifdef __linux__
         PERF_START_LINUX
@@ -192,12 +189,7 @@ int simulation(Body_cartesian *bodies, int n, BarnesHutFunc func, int count_flop
         PERF_STOP_APPLE
         #endif
 
-<<<<<<< HEAD
-=======
-        
-        
 
->>>>>>> 43350ff (update)
         PerformanceMetrics metrics;
         metrics.cycles = cycles_value;
         metrics.instructions = instructions_value;
@@ -486,6 +478,7 @@ int main(int argc, const char **argv) {
 
     // vector of PerformanceMetrics
     std::vector<PerformanceMetrics> perf_metrics(num_iterations);
+    std::vector<uint64_t>           flop_metrics(num_iterations);
 
     if (path && !run_test) {
 
@@ -499,13 +492,23 @@ int main(int argc, const char **argv) {
             return 1;
         }
 
-        int ret = simulation(bodies, num_bodies, bh_func, count_flops, num_iterations, perf_metrics);
+        int ret = simulation(bodies, num_bodies, bh_func, count_flops, num_iterations, perf_metrics, flop_metrics);
         if (ret != 0) {
             fprintf(stderr, "File simulation failed with error code %d\n", ret);
             return ret;
         }
 
+        uint64_t sum = 0;
+        for (size_t i = 0; i < flop_metrics.size(); i++) {
+            sum += flop_metrics[i];
+        }
 
+        double average = 0.0;
+        if (!flop_metrics.empty()) {
+            average = static_cast<double>(sum) / flop_metrics.size();
+        }       
+
+        printf("Average flops over %zu iterations: %.2f\n", flop_metrics.size(), average);
         print_perf_metrics(perf_metrics);
         return 0;
     }
@@ -523,7 +526,7 @@ int main(int argc, const char **argv) {
         }
         get_random_bodies(num_bodies, bodies);
 
-        int ret = simulation(bodies, num_bodies, bh_func, count_flops, num_iterations, perf_metrics);
+        int ret = simulation(bodies, num_bodies, bh_func, count_flops, num_iterations, perf_metrics, flop_metrics);
         if (ret != 0) {
             fprintf(stderr, "Random simulation failed with error code %d\n", ret);
             free(bodies);
@@ -531,6 +534,18 @@ int main(int argc, const char **argv) {
         }
 
         print_perf_metrics(perf_metrics);
+
+        uint64_t sum = 0;
+        for (size_t i = 0; i < flop_metrics.size(); i++) {
+            sum += flop_metrics[i];
+        }
+
+        double average = 0.0;
+        if (!flop_metrics.empty()) {
+            average = static_cast<double>(sum) / flop_metrics.size();
+        }       
+
+        printf("Average flops over %zu iterations: %.2f\n", flop_metrics.size(), average);
 
         free(bodies);
         return 0;
