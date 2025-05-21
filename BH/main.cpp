@@ -20,7 +20,7 @@ extern "C" {
     #include "brute_wrapper.h"
 }
 
-#define PERFORMANCE_METRICS
+//#define PERFORMANCE_METRICS
 
 #ifdef __linux__
 #include <perfcpp/event_counter.h>
@@ -165,7 +165,6 @@ int simulation(Body_cartesian *bodies, int n, BarnesHutFunc func, int count_flop
     #endif
 
     for (int i=0; i<num_iterations; i++){
-
         if (count_flops) {
             flop_reset();
         }
@@ -181,6 +180,7 @@ int simulation(Body_cartesian *bodies, int n, BarnesHutFunc func, int count_flop
 
         func(bodies, n, fr_a, fphi_a, ftheta_a);
 
+
         #ifdef PERFORMANCE_METRICS
         #ifdef __linux__
         PERF_STOP_LINUX
@@ -189,17 +189,20 @@ int simulation(Body_cartesian *bodies, int n, BarnesHutFunc func, int count_flop
         PERF_STOP_APPLE
         #endif
 
-        uint64_t f = 0;
-        if (count_flops) {
-            f = flop_take();
-        }
-        flop_metrics[i] = f;
+        
+        
 
         PerformanceMetrics metrics;
         metrics.cycles = cycles_value;
         metrics.instructions = instructions_value;
         perf_metrics[i] = metrics;
         #endif
+
+        uint64_t f = 0;
+        if (count_flops) {
+            f = flop_take();
+        }
+        flop_metrics[i] = f;
 
 
         if (i < num_iterations - 1) {
