@@ -1,0 +1,4 @@
+datasets_01/clusters_5000000_01.ic filter=lfs diff=lfs merge=lfs -text
+datasets_01/cube_5000000_01.ic filter=lfs diff=lfs merge=lfs -text
+datasets_01/shell_5000000_01.ic filter=lfs diff=lfs merge=lfs -text
+datasets_01/sphere_5000000_01.ic filter=lfs diff=lfs merge=lfs -text
