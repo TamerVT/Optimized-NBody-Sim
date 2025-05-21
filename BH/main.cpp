@@ -477,7 +477,7 @@ int main(int argc, const char **argv) {
 
     // vector of PerformanceMetrics
     std::vector<PerformanceMetrics> perf_metrics(num_iterations);
-    std::vector<uint64_t>           flop_metrics;
+    std::vector<uint64_t>           flop_metrics(num_iterations);
 
     if (path && !run_test) {
 
