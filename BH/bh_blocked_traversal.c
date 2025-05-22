@@ -13,8 +13,16 @@
   #warning SSE2/NEON support is not available. Code will not compile.
 #endif
 
-#define DEBUG
+#define DEBUG 0
 
+
+void print_m256d(const char* name, simde__m256d vec) {
+    double data[4];
+    simde_mm256_storeu_pd(data, vec); // Store the vector data into an array
+
+    printf("%s: [%.2f, %.2f, %.2f, %.2f]\n",
+           name, data[0], data[1], data[2], data[3]);
+}
 
 #define BLOCK_SIZE 4    //should be multiple of 4 (or vector size of platform)
 
