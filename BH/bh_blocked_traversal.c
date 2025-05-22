@@ -159,8 +159,6 @@ void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, simde__
     *f_y = simde_mm256_blendv_pd(f_y_new, *f_y, mask);
     *f_z = simde_mm256_blendv_pd(f_z_new, *f_z, mask);
 
-
-    *f_x = temp;
 }
 
 void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z, simde__m256d m, simde__m256d mask, simde__m256d *f_x, simde__m256d *f_y, simde__m256d *f_z){

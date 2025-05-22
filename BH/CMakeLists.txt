@@ -128,3 +128,47 @@ if(APPLE)
     # Add the include directory for SIMDe headers
     include_directories(/opt/homebrew/include)
 endif()
+
+
+# dump assembly for some files as well
+set(ASM_DUMP_FILES
+    bh_blocked_traversal.c
+)
+
+# Output directory for .S files
+set(ASM_OUTPUT_DIR ${CMAKE_BINARY_DIR}/asm)
+file(MAKE_DIRECTORY ${ASM_OUTPUT_DIR})
+
+# Function to generate .S file from source
+function(add_assembly_output input_file)
+    get_filename_component(src_name ${input_file} NAME_WE)
+    set(output_file ${ASM_OUTPUT_DIR}/${src_name}.S)
+
+    # Add Apple-specific SIMDe path
+    if(APPLE)
+        set(SIMDE_INCLUDE "-I/opt/homebrew/include")
+    else()
+        set(SIMDE_INCLUDE "")
+    endif()
+
+    add_custom_command(
+        OUTPUT ${output_file}
+        COMMAND ${CMAKE_C_COMPILER} -DDISABLE_FLOP_COUNT -S
+            -o ${output_file}
+            ${CMAKE_CURRENT_SOURCE_DIR}/${input_file}
+            -I${PROJECT_SOURCE_DIR}
+            ${SIMDE_INCLUDE}
+            -O3 -march=native -fno-tree-vectorize -fverbose-asm -g -gline-tables-only
+        DEPENDS ${input_file}
+        COMMENT "Generating assembly for ${input_file}"
+        VERBATIM
+    )
+
+    add_custom_target(asm_${src_name} ALL DEPENDS ${output_file})
+endfunction()
+
+
+# Call the function for each file
+foreach(src_file IN LISTS ASM_DUMP_FILES)
+    add_assembly_output(${src_file})
+endforeach()
