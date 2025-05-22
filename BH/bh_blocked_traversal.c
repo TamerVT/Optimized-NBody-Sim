@@ -8,6 +8,8 @@
 
 #if defined(__SSE2__) || defined(__aarch64__)
   #include <simde/x86/avx2.h>
+  #include <simde/x86/fma.h>
+  #include <simde/x86/svml.h>
   #include <simde/arm/neon.h>
 #else
   #warning SSE2/NEON support is not available. Code will not compile.
@@ -36,7 +38,7 @@ int linearize_tree(PolarNode *node, double *x_array, double *y_array, double *z_
     if (!node) return 0;
 
     if (is_leaf(node)){
-        #ifdef DEBUG
+        #if DEBUG
         printf("Leaf node found at (%f, %f, %f), mass %f\n", node->com_xcomp, node->com_ycomp, node->com_zcomp, node->mass);
         #endif
 
@@ -91,7 +93,82 @@ double node_size(PolarNode *n) {
     return fmax(dr, fmax(dphi_arc, dtheta_arc));
 }
 
-void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z, simde__m256d m, int mask){
+void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z, simde__m256d m, simde__m256d mask, simde__m256d *f_x, simde__m256d *f_y, simde__m256d *f_z) {
+    simde__m256d temp = simde_mm256_set1_pd(1);
+    temp = simde_mm256_blendv_pd(*f_x, temp, mask);
+
+    double node_mass = node->mass;
+    FLOP(1);
+    if (node_mass == 0.0) return;
+
+    double node_x = node->com_xcomp;
+    double node_y = node->com_ycomp;
+    double node_z = node->com_zcomp;
+
+    simde__m256d distance = distance_packed(node, x, y, z);
+    // add eps to distance
+    distance = simde_mm256_add_pd(distance, simde_mm256_set1_pd(1e-9));
+
+    // if dx, dy, dz are all 0 for the same index, no need to continue for that and add to the mask
+    simde__m256d inv_dist = simde_mm256_div_pd(simde_mm256_set1_pd(1.0), distance);
+
+    simde__m256d dx = simde_mm256_sub_pd(x, simde_mm256_set1_pd(node_x));
+    simde__m256d dy = simde_mm256_sub_pd(y, simde_mm256_set1_pd(node_y));
+    simde__m256d dz = simde_mm256_sub_pd(z, simde_mm256_set1_pd(node_z));
+
+    simde__m256d f_mag = simde_mm256_mul_pd(
+        simde_mm256_mul_pd(
+            simde_mm256_set1_pd(G),
+            m),
+        inv_dist);
+
+    simde__m256d Fx = simde_mm256_mul_pd(f_mag, dx); //TODO: mul with inv_dist again?? sounds stoopid
+    simde__m256d Fy = simde_mm256_mul_pd(f_mag, dy);
+    simde__m256d Fz = simde_mm256_mul_pd(f_mag, dz);
+
+    simde__m256d r1 = simde_mm256_sqrt_pd(
+            simde_mm256_fmadd_pd(z, z,
+                simde_mm256_fmadd_pd(y, y,
+                    simde_mm256_mul_pd(x, x))));
+
+    simde__m256d phi1 = simde_mm256_atan2_pd(y, x);
+    simde__m256d theta1 = simde_mm256_acos_pd(simde_mm256_div_pd(z, r1));
+
+    simde__m256d sin_t1 = simde_mm256_sin_pd(theta1);
+    simde__m256d cos_t1 = simde_mm256_cos_pd(theta1);
+    simde__m256d sin_p1 = simde_mm256_sin_pd(phi1);
+    simde__m256d cos_p1 = simde_mm256_cos_pd(phi1);
+
+    simde__m256d Fr = simde_mm256_fmadd_pd(Fx, sin_t1,
+        simde_mm256_fmadd_pd(Fy, sin_t1,
+            simde_mm256_mul_pd(Fz, cos_t1)));
+    simde__m256d Fphi = simde_mm256_fmadd_pd(-Fx, sin_p1,
+        simde_mm256_mul_pd(Fy, cos_p1));
+    simde__m256d Ftheta = simde_mm256_fmadd_pd(Fx, cos_t1,
+        simde_mm256_fmadd_pd(Fy, sin_p1,
+            simde_mm256_mul_pd(Fz, -sin_t1)));
+
+    // add to f_x, f_y, f_z, use blended add
+    simde__m256d f_x_new = simde_mm256_add_pd(*f_x, Fr);
+    simde__m256d f_y_new = simde_mm256_add_pd(*f_y, Fphi);
+    simde__m256d f_z_new = simde_mm256_add_pd(*f_z, Ftheta);
+
+    // blend with mask
+    // TODO: check if this is correct
+    *f_x = simde_mm256_blendv_pd(f_x_new, *f_x, mask);
+    *f_y = simde_mm256_blendv_pd(f_y_new, *f_y, mask);
+    *f_z = simde_mm256_blendv_pd(f_z_new, *f_z, mask);
+
+
+    *f_x = temp;
+}
+
+void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z, simde__m256d m, simde__m256d mask, simde__m256d *f_x, simde__m256d *f_y, simde__m256d *f_z){
+
+    if (!node) return;
+    #if DEBUG
+    printf("---------------------------\n");
+    #endif
 
     simde__m256d distance = distance_packed(node, x, y, z);
 
@@ -99,9 +176,70 @@ void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z, si
 
 
     simde__m256d theta = simde_mm256_set1_pd(THETA);
+    FLOP(4);
     theta = simde_mm256_mul_pd(theta, distance);
 
-    simde__m256d condition = simde_mm256_cmp_pd(size, distance, SIMDE_CMP_LT_OQ);
+    FLOP(4);
+    simde__m256d condition = simde_mm256_cmp_pd(size, theta, SIMDE_CMP_LT_OQ);
+
+    int condition_mask = simde_mm256_movemask_pd(condition);
+
+    #if DEBUG
+    printf("Node: (%f, %f, %f), mass %f\n", node->com_xcomp, node->com_ycomp, node->com_zcomp, node->mass);
+    print_m256d("size", size);
+    print_m256d("theta", theta);
+    print_m256d("condition", condition);
+    printf("simde_mm256_movemask_pd(condition): 0x%x\n", condition_mask);
+    print_m256d("mask", mask);
+    #endif
+
+    // OR given mask and condition mask
+    condition = simde_mm256_or_pd(mask, condition);
+    #if DEBUG
+    print_m256d("condition", condition);
+    #endif
+
+    // no need to traverse further
+    if (condition_mask == 0xF || is_leaf(node)) {
+        #if DEBUG
+        printf("not traversing further\n");
+        print_m256d("f_x", *f_x);
+        #endif
+        polar_force_packed(node, x, y, z, m, condition, f_x, f_y, f_z);
+        #if DEBUG
+        print_m256d("after: f_x", *f_x);
+        #endif
+        return;
+    }
+    // all points need to recurse further down, no need for polar_force_packed now
+    if (condition_mask == 0) {
+        #if DEBUG
+        printf("recurse for all\n");
+        #endif
+        for (int i = 0; i < 8; ++i) {
+            if (node->child[i]) {
+                recurse(node->child[i], x, y, z, m, condition, f_x, f_y, f_z);
+            }
+        }
+        return;
+    }
+
+    // some points should recurse, some end here
+    // WORST CASE as we lose SIMD utilization
+    #if DEBUG
+    printf("recurse for some\n");
+    print_m256d("f_x", *f_x);
+    #endif
+    polar_force_packed(node, x, y, z, m, condition, f_x, f_y, f_z);
+    #if DEBUG
+    print_m256d("after: f_x", *f_x);
+    #endif
+    for (int i = 0; i < 8; ++i) {
+        if (node->child[i]) {
+            recurse(node->child[i], x, y, z, m, condition, f_x, f_y, f_z);
+        }
+    }
+    return;
 
 }
 
@@ -114,8 +252,13 @@ void traverse_packed(PolarNode *node, int start_body_idx, double *x_array, doubl
     simde__m256d z = simde_mm256_loadu_pd(&z_array[start_body_idx]);
     simde__m256d m = simde_mm256_loadu_pd(&m_array[start_body_idx]);
 
+    simde__m256d f_x_vec = simde_mm256_loadu_pd(&f_x[start_body_idx]);
+    simde__m256d f_y_vec = simde_mm256_loadu_pd(&f_y[start_body_idx]);
+    simde__m256d f_z_vec = simde_mm256_loadu_pd(&f_z[start_body_idx]);
 
-    recurse(node, x, y, z, m, 0x1);
+    simde__m256d empty_mask = simde_mm256_setzero_pd();
+
+    recurse(node, x, y, z, m, empty_mask, &f_x_vec, &f_y_vec, &f_z_vec);
 
 }
 
@@ -143,14 +286,16 @@ void calculate_forces_blocked_traversal(const Body_cartesian *bodies, int n_bodi
 
     int count = linearize_tree(root, x_array, y_array, z_array, m_array);
 
+    #if DEBUG
     printf("count: %d\n", count);
     // print the linearized arrays
     for (int i = 0; i < count; ++i) {
         printf("Body %d: (%f, %f, %f), mass %f\n", i, x_array[i], y_array[i], z_array[i], m_array[i]);
     }
+    #endif
 
     // calculate forces using the tree
-    for (int i = 0; i < n_bodies; i+=BLOCK_SIZE) {
+    for (int i = 0; i < count; i+=BLOCK_SIZE) {
         traverse_packed(root, i, x_array, y_array, z_array, m_array, fr, fphi, ftheta);
     }
 

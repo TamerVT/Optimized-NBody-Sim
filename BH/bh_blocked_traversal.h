@@ -1,6 +1,8 @@
 #include "body.h"
 #if defined(__SSE2__) || defined(__aarch64__)
   #include <simde/x86/avx2.h>
+  #include <simde/x86/fma.h>
+  #include <simde/x86/svml.h>
   #include <simde/arm/neon.h>
 #else
   #warning SSE2/NEON support is not available. Code will not compile.
