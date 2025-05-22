@@ -240,7 +240,7 @@ int get_num_bodies_from_file(const char *path) {
 // 0.05
 // 0.5
 // 1.0E-04 5.2131E-03 3.3826E-01 -4.1684E-01 -3.5239E-01 2.0666E-01 6.3292E-01
-Body_cartesian* read_bodies_from_file(const char *filename) {
+Body_cartesian* read_bodies_from_file(const char *filename, int n_bodies) {
     FILE *file = std::fopen(filename, "r");
     if (!file) {
         std::perror("fopen");
@@ -250,10 +250,11 @@ Body_cartesian* read_bodies_from_file(const char *filename) {
     char line[512];
     int    num_bodies, n_timesteps;
     double dtime, epsilon, tol;
-
+    int trash;
+    printf("n_bodies: %d\n", n_bodies);
     // --- Read the header with fgets+sscanf ---
     if (!std::fgets(line, sizeof(line), file) ||
-        std::sscanf(line, "%d", &num_bodies) != 1) {
+        std::sscanf(line, "%d", &trash) != 1) {
         std::fprintf(stderr, "Error: could not read num_bodies from header\n");
         std::fclose(file);
         return nullptr;
@@ -282,6 +283,8 @@ Body_cartesian* read_bodies_from_file(const char *filename) {
         std::fclose(file);
         return nullptr;
     }
+
+    num_bodies = n_bodies;
 
 
     // --- Allocate the array ---
@@ -444,12 +447,16 @@ int main(int argc, const char **argv) {
             free(bodies);
         } else if (path) {
             int file_num = get_num_bodies_from_file(path);
-            if (file_num<0) {
+            if (file_num<0 && num_bodies < 0) {
                 printf("[ERROR] Failed to read number of bodies from file\n");
                 return 1;
             }
 
-            Body_cartesian *bodies = read_bodies_from_file(path);
+            if (file_num < 0) {
+                file_num = num_bodies;
+            }
+
+            Body_cartesian *bodies = read_bodies_from_file(path, file_num);
 
             if (!bodies) {
                 printf("[ERROR] Failed to read bodies from file\n");
@@ -482,12 +489,16 @@ int main(int argc, const char **argv) {
 
     if (path && !run_test) {
 
-        int num_bodies = get_num_bodies_from_file(path);
-        if (num_bodies < 0) {
+        int n_bodies = get_num_bodies_from_file(path);
+        if (num_bodies < 0 && n_bodies < 0) {
             return 1;
         }
 
-        Body_cartesian *bodies = read_bodies_from_file(path);
+        if (num_bodies < 0) {
+            num_bodies = n_bodies;
+        }
+
+        Body_cartesian *bodies = read_bodies_from_file(path, num_bodies);
         if (!bodies) {
             return 1;
         }
