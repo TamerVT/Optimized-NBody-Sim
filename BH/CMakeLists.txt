@@ -158,7 +158,7 @@ function(add_assembly_output input_file)
             ${CMAKE_CURRENT_SOURCE_DIR}/${input_file}
             -I${PROJECT_SOURCE_DIR}
             ${SIMDE_INCLUDE}
-            -O3 -march=native -fno-tree-vectorize -fverbose-asm -g -gline-tables-only
+            -O3 -march=native -fno-tree-vectorize -fverbose-asm -g
         DEPENDS ${input_file}
         COMMENT "Generating assembly for ${input_file}"
         VERBATIM
