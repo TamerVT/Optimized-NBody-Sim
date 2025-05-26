@@ -302,7 +302,7 @@ void fill_space_cartesian_simde(Body_cartesian *bodies, int num_bodies) {
 
 void calculate_forces_simde(const Body_cartesian *bodies, int n_bodies, double *fx, double *fy, double *fz) {
     PolarNode *root = new_pnode();
-    root->r_min = 0.0; root->r_max = sqrt(2.0);
+    root->r_min = 0.0; root->r_max = sqrt(3.0);
     root->t_min = 0.0; root->t_max = 2*PI;
     root->p_min = 0.0; root->p_max = PI;
 
