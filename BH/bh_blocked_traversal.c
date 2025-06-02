@@ -16,6 +16,7 @@
 #endif
 
 #define DEBUG 0
+#define THETA2 0.25
 
 
 void print_m256d(const char* name, simde__m256d vec) {
@@ -58,17 +59,20 @@ int linearize_tree(PolarNode *node, double *x_array, double *y_array, double *z_
     return count;
 }
 
-simde__m256d distance_packed(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z){
+simde__m256d distance2_packed(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z){
     simde__m256d node_x = simde_mm256_set1_pd(node->com_xcomp);
     simde__m256d node_y = simde_mm256_set1_pd(node->com_ycomp);
     simde__m256d node_z = simde_mm256_set1_pd(node->com_zcomp);
 
-    simde__m256d dx = simde_mm256_sub_pd(x, node_x);
-    simde__m256d dy = simde_mm256_sub_pd(y, node_y);
-    simde__m256d dz = simde_mm256_sub_pd(z, node_z);
-    simde__m256d r2 = simde_mm256_add_pd(simde_mm256_add_pd(simde_mm256_mul_pd(dx, dx), simde_mm256_mul_pd(dy, dy)), simde_mm256_mul_pd(dz, dz));
+    const simde__m256d dx = simde_mm256_sub_pd(node_x, x);
+    const simde__m256d dy = simde_mm256_sub_pd(node_y, y);
+    const simde__m256d dz = simde_mm256_sub_pd(node_z, z);
 
-    return simde_mm256_sqrt_pd(r2);
+    simde__m256d r_sq_geom = simde_mm256_mul_pd(dx, dx);
+    r_sq_geom = simde_mm256_fmadd_pd(dy, dy, r_sq_geom);
+    r_sq_geom = simde_mm256_fmadd_pd(dz, dz, r_sq_geom);
+
+    return r_sq_geom;
 }
 
 double node_size(PolarNode *n) {
@@ -94,96 +98,79 @@ double node_size(PolarNode *n) {
 }
 
 void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z,
-                        simde__m256d particle_masses, simde__m256d mask,
-                        simde__m256d *f_r_accum, simde__m256d *f_phi_accum, simde__m256d *f_theta_accum) {
+                                  simde__m256d particle_masses, simde__m256d mask,
+                                  simde__m256d *f_r_accum, simde__m256d *f_phi_accum, simde__m256d *f_theta_accum) {
 
     double node_mass_scalar = node->mass;
-    FLOP(1); 
     if (node_mass_scalar == 0.0) {
         return;
     }
 
-    simde__m256d node_mass = simde_mm256_set1_pd(node_mass_scalar);
-    simde__m256d node_pos_x = simde_mm256_set1_pd(node->com_xcomp);
-    simde__m256d node_pos_y = simde_mm256_set1_pd(node->com_ycomp);
-    simde__m256d node_pos_z = simde_mm256_set1_pd(node->com_zcomp);
+    // Setup Constants 
+    // Pre-multiply G * node_mass as scalars before broadcasting.
+    const simde__m256d G_node_mass_vec = simde_mm256_set1_pd(G * node_mass_scalar);
 
-    simde__m256d G_vec = simde_mm256_set1_pd(G); 
-    simde__m256d one = simde_mm256_set1_pd(1.0);
-    simde__m256d zero = simde_mm256_setzero_pd();
-    simde__m256d eps = simde_mm256_set1_pd(1e-9);
+    const simde__m256d node_pos_x = simde_mm256_set1_pd(node->com_xcomp);
+    const simde__m256d node_pos_y = simde_mm256_set1_pd(node->com_ycomp);
+    const simde__m256d node_pos_z = simde_mm256_set1_pd(node->com_zcomp);
+    const simde__m256d one = simde_mm256_set1_pd(1.0);
+    const simde__m256d eps = simde_mm256_set1_pd(1e-9);
 
-    // Cartesian Force Calculation
-    simde__m256d dx = simde_mm256_sub_pd(x, node_pos_x);
-    simde__m256d dy = simde_mm256_sub_pd(y, node_pos_y);
-    simde__m256d dz = simde_mm256_sub_pd(z, node_pos_z);
+    const simde__m256d dx = simde_mm256_sub_pd(node_pos_x, x);
+    const simde__m256d dy = simde_mm256_sub_pd(node_pos_y, y);
+    const simde__m256d dz = simde_mm256_sub_pd(node_pos_z, z);
 
-    simde__m256d r_sq_geom = simde_mm256_add_pd(
-        simde_mm256_mul_pd(dx, dx),
-        simde_mm256_add_pd(simde_mm256_mul_pd(dy, dy), simde_mm256_mul_pd(dz, dz))
-    );
-    simde__m256d r_sq_force = simde_mm256_add_pd(r_sq_geom, eps); // r^2 + eps 
+    // Calculate squared distance
+    simde__m256d r_sq_geom = simde_mm256_mul_pd(dx, dx);
+    r_sq_geom = simde_mm256_fmadd_pd(dy, dy, r_sq_geom);
+    r_sq_geom = simde_mm256_fmadd_pd(dz, dz, r_sq_geom);
 
-    simde__m256d r_force = simde_mm256_sqrt_pd(r_sq_force);
-    simde__m256d inv_r_force = simde_mm256_div_pd(one, r_force);
-    simde__m256d inv_r_force_sq = simde_mm256_mul_pd(inv_r_force, inv_r_force);
+    const simde__m256d r_sq_force = simde_mm256_add_pd(r_sq_geom, eps);
+    const simde__m256d inv_r_force_sq = simde_mm256_div_pd(one, r_sq_force);
+    const simde__m256d inv_r_force = simde_mm256_sqrt_pd(inv_r_force_sq);
+    const simde__m256d inv_r_force_cubed = simde_mm256_mul_pd(inv_r_force, inv_r_force_sq);
 
-    simde__m256d mass_product = simde_mm256_mul_pd(node_mass, particle_masses);
-    simde__m256d G_mass_prod = simde_mm256_mul_pd(G_vec, mass_product);
-    simde__m256d scalar_force_magnitude = simde_mm256_mul_pd(G_mass_prod, inv_r_force_sq); // G*M*m / r^2
+    // Calculate the common force factor
+    const simde__m256d common_force_factor = simde_mm256_mul_pd(G_node_mass_vec,
+                                                                simde_mm256_mul_pd(particle_masses, inv_r_force_cubed));
 
-    simde__m256d force_x_cart = simde_mm256_mul_pd(simde_mm256_mul_pd(scalar_force_magnitude, dx), inv_r_force);
-    simde__m256d force_y_cart = simde_mm256_mul_pd(simde_mm256_mul_pd(scalar_force_magnitude, dy), inv_r_force);
-    simde__m256d force_z_cart = simde_mm256_mul_pd(simde_mm256_mul_pd(scalar_force_magnitude, dz), inv_r_force);
+    const simde__m256d force_x_cart = simde_mm256_mul_pd(common_force_factor, dx);
+    const simde__m256d force_y_cart = simde_mm256_mul_pd(common_force_factor, dy);
+    const simde__m256d force_z_cart = simde_mm256_mul_pd(common_force_factor, dz);
 
-    simde__m256d x_sq_abs = simde_mm256_mul_pd(x, x);
-    simde__m256d y_sq_abs = simde_mm256_mul_pd(y, y);
-    simde__m256d z_sq_abs = simde_mm256_mul_pd(z, z);
+    // Spherical Coordinate Transformation 
+    const simde__m256d r_xy_sq_angle = simde_mm256_fmadd_pd(y, y, simde_mm256_fmadd_pd(x, x, eps));
+    const simde__m256d r1_sq_angle = simde_mm256_fmadd_pd(z, z, r_xy_sq_angle);
 
-    simde__m256d r_xy_sq_geom_abs = simde_mm256_add_pd(x_sq_abs, y_sq_abs);
-    simde__m256d r_xy_sq_angle = simde_mm256_add_pd(r_xy_sq_geom_abs, eps); // x^2+y^2+eps (for angles)
-    simde__m256d r1_sq_angle = simde_mm256_add_pd(r_xy_sq_angle, z_sq_abs);    // r_xy_angle^2+z^2
+    const simde__m256d r_xy_angle = simde_mm256_sqrt_pd(r_xy_sq_angle);
+    const simde__m256d r1_angle = simde_mm256_sqrt_pd(r1_sq_angle);
 
-    simde__m256d r_xy_angle = simde_mm256_sqrt_pd(r_xy_sq_angle);
-    simde__m256d r1_angle = simde_mm256_sqrt_pd(r1_sq_angle);
+    const simde__m256d inv_r_xy_angle = simde_mm256_div_pd(one, r_xy_angle);
+    const simde__m256d inv_r1_angle = simde_mm256_div_pd(one, r1_angle);
 
-    simde__m256d inv_r_xy_angle = simde_mm256_div_pd(one, r_xy_angle);
-    simde__m256d inv_r1_angle = simde_mm256_div_pd(one, r1_angle);
+    // Calculate trigonometric components
+    const simde__m256d cos_phi = simde_mm256_mul_pd(x, inv_r_xy_angle);
+    const simde__m256d sin_phi = simde_mm256_mul_pd(y, inv_r_xy_angle);
+    const simde__m256d cos_theta = simde_mm256_mul_pd(z, inv_r1_angle);
+    const simde__m256d sin_theta = simde_mm256_mul_pd(r_xy_angle, inv_r1_angle);
 
-    simde__m256d cos_phi = simde_mm256_mul_pd(x, inv_r_xy_angle);
-    simde__m256d sin_phi = simde_mm256_mul_pd(y, inv_r_xy_angle);
-    simde__m256d cos_theta = simde_mm256_mul_pd(z, inv_r1_angle);
-    simde__m256d sin_theta = simde_mm256_mul_pd(r_xy_angle, inv_r1_angle); 
+    // Project Cartesian forces to Polar components using FMA
+    const simde__m256d Fxy_proj = simde_mm256_fmadd_pd(force_y_cart, sin_phi,
+                                                      simde_mm256_mul_pd(force_x_cart, cos_phi));
 
+    const simde__m256d force_r = simde_mm256_fmadd_pd(Fxy_proj, sin_theta,
+                                                     simde_mm256_mul_pd(force_z_cart, cos_theta));
 
-    // Calculate common subexpression Fxy_proj = Fx_cart*cos_phi + Fy_cart*sin_phi
-    simde__m256d Fx_cos_phi = simde_mm256_mul_pd(force_x_cart, cos_phi);
-    simde__m256d Fxy_proj = simde_mm256_fmadd_pd(force_y_cart, sin_phi, Fx_cos_phi);
+    const simde__m256d force_phi = simde_mm256_fnmadd_pd(force_x_cart, sin_phi,
+                                                        simde_mm256_mul_pd(force_y_cart, cos_phi));
 
-    // Fr = Fxy_proj*sin_theta + Fz_cart*cos_theta
-    simde__m256d Fz_cos_theta = simde_mm256_mul_pd(force_z_cart, cos_theta);
-    simde__m256d force_r = simde_mm256_fmadd_pd(Fxy_proj, sin_theta, Fz_cos_theta);
+    const simde__m256d force_theta = simde_mm256_fnmadd_pd(force_z_cart, sin_theta,
+                                                           simde_mm256_mul_pd(Fxy_proj, cos_theta));
 
-    // Fphi = -Fx_cart*sin_phi + Fy_cart*cos_phi 
-    simde__m256d neg_Fx_sin_phi = simde_mm256_mul_pd(simde_mm256_sub_pd(zero, force_x_cart), sin_phi);
-    simde__m256d force_phi = simde_mm256_fmadd_pd(force_y_cart, cos_phi, neg_Fx_sin_phi);
-
-    // Ftheta = Fxy_proj*cos_theta - Fz_cart*sin_theta
-    simde__m256d neg_Fz_sin_theta = simde_mm256_mul_pd(simde_mm256_sub_pd(zero, force_z_cart), sin_theta);
-    simde__m256d force_theta = simde_mm256_fmadd_pd(Fxy_proj, cos_theta, neg_Fz_sin_theta);
-
-    // Sum forces
-    simde__m256d current_f_r = *f_r_accum;
-    simde__m256d candidate_f_r = simde_mm256_add_pd(current_f_r, force_r);
-    *f_r_accum = simde_mm256_blendv_pd(candidate_f_r, current_f_r, mask);
-
-    simde__m256d current_f_phi = *f_phi_accum;
-    simde__m256d candidate_f_phi = simde_mm256_add_pd(current_f_phi, force_phi);
-    *f_phi_accum = simde_mm256_blendv_pd(candidate_f_phi, current_f_phi, mask);
-
-    simde__m256d current_f_theta = *f_theta_accum;
-    simde__m256d candidate_f_theta = simde_mm256_add_pd(current_f_theta, force_theta);
-    *f_theta_accum = simde_mm256_blendv_pd(candidate_f_theta, current_f_theta, mask);
+    // Accumulate Forces 
+    *f_r_accum = simde_mm256_blendv_pd(*f_r_accum, simde_mm256_add_pd(*f_r_accum, force_r), mask);
+    *f_phi_accum = simde_mm256_blendv_pd(*f_phi_accum, simde_mm256_add_pd(*f_phi_accum, force_phi), mask);
+    *f_theta_accum = simde_mm256_blendv_pd(*f_theta_accum, simde_mm256_add_pd(*f_theta_accum, force_theta), mask);
 }
 
 void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z, simde__m256d m, simde__m256d mask, simde__m256d *f_x, simde__m256d *f_y, simde__m256d *f_z){
@@ -193,17 +180,17 @@ void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z, si
     printf("---------------------------\n");
     #endif
 
-    simde__m256d distance = distance_packed(node, x, y, z);
+    simde__m256d distance2 = distance2_packed(node, x, y, z);
 
-    simde__m256d size = simde_mm256_set1_pd(node_size(node));
+    simde__m256d size2 = simde_mm256_set1_pd(node_size(node)*node_size(node));
 
 
-    simde__m256d theta = simde_mm256_set1_pd(THETA);
+    simde__m256d theta2 = simde_mm256_set1_pd(THETA2);
     FLOP(4);
-    theta = simde_mm256_mul_pd(theta, distance);
+    theta2 = simde_mm256_mul_pd(theta2, distance2);
 
     FLOP(4);
-    simde__m256d condition = simde_mm256_cmp_pd(size, theta, SIMDE_CMP_LT_OQ);
+    simde__m256d condition = simde_mm256_cmp_pd(size2, theta2, SIMDE_CMP_LT_OQ);
 
     int condition_mask = simde_mm256_movemask_pd(condition);
 
