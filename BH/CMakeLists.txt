@@ -63,72 +63,186 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Choose the type of build (Release or Debug)" FORCE)
 endif()
 
-# Add compile options for all targets
-add_compile_options("$<$<CONFIG:Debug>:-g;-O0>")
-add_compile_options("$<$<CONFIG:Release>:-O3>")
+# Detect architecture for SIMD optimizations
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)")
+    set(IS_ARM TRUE)
+    message(STATUS "ARM64 architecture detected - enabling NEON optimizations")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)")
+    set(IS_X86_64 TRUE)
+    message(STATUS "x86_64 architecture detected - enabling AVX optimizations")
+else()
+    message(STATUS "Architecture: ${CMAKE_SYSTEM_PROCESSOR}")
+endif()
 
+# Set architecture-specific native optimization flags
+if(IS_ARM)
+    if(APPLE)
+        set(NATIVE_ARCH_FLAGS "-march=native")
+    else()
+        set(NATIVE_ARCH_FLAGS "-mcpu=native")
+    endif()
+elseif(IS_X86_64)
+    set(NATIVE_ARCH_FLAGS "-march=native -mtune=native")
+else()
+    set(NATIVE_ARCH_FLAGS "-march=native")
+endif()
+
+# Enhanced compile options with aggressive Release optimizations
+add_compile_options("$<$<CONFIG:Debug>:-g;-O0>")
+add_compile_options("$<$<CONFIG:Release>:-O3;-DNDEBUG;-ffast-math;-funroll-loops;-finline-functions;-fomit-frame-pointer;${NATIVE_ARCH_FLAGS}>")
+
+# Add Link Time Optimization for Release builds
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
+    # Alternative LTO flags if IPO doesn't work
+    add_compile_options(-flto)
+    add_link_options(-flto)
+endif()
 
 # Include directories
 target_include_directories(PolarBarnesHut PRIVATE ${PROJECT_SOURCE_DIR})
 target_include_directories(PolarBarnesHut_flop PRIVATE ${PROJECT_SOURCE_DIR})
 
-
-# Optionally, you can specify compiler flags or link libraries here if needed
+# Enhanced linking with optimization flags
 target_link_libraries(PolarBarnesHut PRIVATE m)
 target_link_libraries(PolarBarnesHut_flop PRIVATE m)
 
+# Add Release-specific link optimizations
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    if(NOT APPLE)
+        target_link_options(PolarBarnesHut PRIVATE -Wl,-O3 -Wl,--gc-sections -Wl,--strip-all)
+        target_link_options(PolarBarnesHut_flop PRIVATE -Wl,-O3 -Wl,--gc-sections -Wl,--strip-all)
+    else()
+        # macOS-specific optimizations
+        target_link_options(PolarBarnesHut PRIVATE -Wl,-dead_strip)
+        target_link_options(PolarBarnesHut_flop PRIVATE -Wl,-dead_strip)
+    endif()
+endif()
 
 # Detect the compiler and set appropriate flags
 if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     message(STATUS "Using GCC")
-    # Set GCC-specific flags here if needed
-    target_compile_options(PolarBarnesHut PRIVATE
-        -fno-tree-vectorize
-        -march=native
-    )
-    target_compile_options(PolarBarnesHut_flop PRIVATE
-        -fno-tree-vectorize
-        -march=native
-    )
+
+    # Base flags - disable auto-vectorization for manual SIMD control
+    set(GCC_BASE_FLAGS -fno-tree-vectorize)
+
+    # Architecture-specific Release optimizations for GCC
+    if(IS_ARM)
+        set(GCC_RELEASE_FLAGS
+            -mfp16-format=ieee
+        )
+        # Add NEON flags if not using native
+        if(NOT APPLE)
+            list(APPEND GCC_RELEASE_FLAGS -mfpu=neon-fp-armv8)
+        endif()
+    elseif(IS_X86_64)
+        set(GCC_RELEASE_FLAGS
+            -mfma
+            -mavx2
+            -msse4.2
+            -fgcse-after-reload
+            -ftree-loop-vectorize
+            -ftree-slp-vectorize
+            -fvect-cost-model=dynamic
+            -fpredictive-commoning
+            -fipa-cp-clone
+            -floop-interchange
+            -floop-unroll-and-jam
+        )
+    endif()
+
+    target_compile_options(PolarBarnesHut PRIVATE ${GCC_BASE_FLAGS})
+    target_compile_options(PolarBarnesHut_flop PRIVATE ${GCC_BASE_FLAGS})
+
+    # Add Release optimizations
+    if(GCC_RELEASE_FLAGS)
+        target_compile_options(PolarBarnesHut PRIVATE "$<$<CONFIG:Release>:${GCC_RELEASE_FLAGS}>")
+        target_compile_options(PolarBarnesHut_flop PRIVATE "$<$<CONFIG:Release>:${GCC_RELEASE_FLAGS}>")
+    endif()
+
 elseif (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     message(STATUS "Using Clang")
-    # Set Clang-specific flags
-    target_compile_options(PolarBarnesHut PRIVATE
+
+    set(CLANG_BASE_FLAGS
         -fno-vectorize
         -fno-slp-vectorize
     )
-    target_compile_options(PolarBarnesHut_flop PRIVATE
-        -fno-vectorize
-        -fno-slp-vectorize
-    )
+
+    if(IS_ARM)
+        set(CLANG_RELEASE_FLAGS
+            -mfp16-format=ieee
+        )
+        # For non-Apple ARM, we rely on -mcpu=native set globally
+    elseif(IS_X86_64)
+        set(CLANG_RELEASE_FLAGS
+            -mfma
+            -mavx2
+            -msse4.2
+            -fvectorize
+            -fslp-vectorize
+            -funroll-loops
+        )
+    endif()
+
+    target_compile_options(PolarBarnesHut PRIVATE ${CLANG_BASE_FLAGS})
+    target_compile_options(PolarBarnesHut_flop PRIVATE ${CLANG_BASE_FLAGS})
+
+    if(CLANG_RELEASE_FLAGS)
+        target_compile_options(PolarBarnesHut PRIVATE "$<$<CONFIG:Release>:${CLANG_RELEASE_FLAGS}>")
+        target_compile_options(PolarBarnesHut_flop PRIVATE "$<$<CONFIG:Release>:${CLANG_RELEASE_FLAGS}>")
+    endif()
+
 elseif (CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
     message(STATUS "Using Apple Clang")
-    # Set Apple Clang-specific flags
-    target_compile_options(PolarBarnesHut PRIVATE
+
+    set(APPLE_CLANG_BASE_FLAGS
         -fno-vectorize
         -fno-slp-vectorize
-        -march=native
     )
-    target_compile_options(PolarBarnesHut_flop PRIVATE
-        -fno-vectorize
-        -fno-slp-vectorize
-        -march=native
-    )
+
+    if(IS_ARM)
+        # Apple Clang supports -march=native on Apple Silicon
+        set(APPLE_CLANG_RELEASE_FLAGS
+            # -march=native is already set globally
+        )
+    elseif(IS_X86_64)
+        set(APPLE_CLANG_RELEASE_FLAGS
+            -mfma
+            -mavx2
+            -msse4.2
+            -fvectorize
+            -fslp-vectorize
+            -funroll-loops
+        )
+    endif()
+
+    target_compile_options(PolarBarnesHut PRIVATE ${APPLE_CLANG_BASE_FLAGS})
+    target_compile_options(PolarBarnesHut_flop PRIVATE ${APPLE_CLANG_BASE_FLAGS})
+
+    if(APPLE_CLANG_RELEASE_FLAGS)
+        target_compile_options(PolarBarnesHut PRIVATE "$<$<CONFIG:Release>:${APPLE_CLANG_RELEASE_FLAGS}>")
+        target_compile_options(PolarBarnesHut_flop PRIVATE "$<$<CONFIG:Release>:${APPLE_CLANG_RELEASE_FLAGS}>")
+    endif()
+
 else()
     message(FATAL_ERROR "Unsupported compiler")
 endif()
 
-# Add more warnings
+# Enhanced warning flags
 add_compile_options(-Wall -Wextra)
 
-message(STATUS "Build type: ${CMAKE_BUILD_TYPE}")
+# Release-specific: remove debug info and add performance warnings
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    add_compile_options(-Wno-unused-parameter -Wno-unused-variable)
+endif()
 
+message(STATUS "Build type: ${CMAKE_BUILD_TYPE}")
+message(STATUS "Native architecture flags: ${NATIVE_ARCH_FLAGS}")
 
 if(APPLE)
     # Add the include directory for SIMDe headers
     include_directories(/opt/homebrew/include)
 endif()
-
 
 # dump assembly for some files as well
 set(ASM_DUMP_FILES
@@ -151,6 +265,7 @@ function(add_assembly_output input_file)
         set(SIMDE_INCLUDE "")
     endif()
 
+    # Enhanced assembly generation with optimization flags
     add_custom_command(
         OUTPUT ${output_file}
         COMMAND ${CMAKE_C_COMPILER} -DDISABLE_FLOP_COUNT -S
@@ -158,15 +273,14 @@ function(add_assembly_output input_file)
             ${CMAKE_CURRENT_SOURCE_DIR}/${input_file}
             -I${PROJECT_SOURCE_DIR}
             ${SIMDE_INCLUDE}
-            -O3 -march=native -fno-tree-vectorize -fverbose-asm -g
+            -O3 ${NATIVE_ARCH_FLAGS} -fno-tree-vectorize -fverbose-asm -g -gline-tables-only
         DEPENDS ${input_file}
-        COMMENT "Generating assembly for ${input_file}"
+        COMMENT "Generating optimized assembly for ${input_file}"
         VERBATIM
     )
 
     add_custom_target(asm_${src_name} ALL DEPENDS ${output_file})
 endfunction()
-
 
 # Call the function for each file
 foreach(src_file IN LISTS ASM_DUMP_FILES)
