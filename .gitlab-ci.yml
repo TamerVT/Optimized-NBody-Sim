@@ -12,9 +12,6 @@ variables:
   BINARY: PolarBarnesHut_max # max is most optimized
   BENCH_IMPLEMENTATIONS: base blocked_traversal
   BENCH_BODIES: 1000 5000 10000 25000 50000
-  TEST_IMPLEMENTATIONS:
-    - blocked_traversal
-    - exact_brute
 
 .job_template: &job_template
   artifacts:
@@ -33,12 +30,14 @@ variables:
   stage: test
   parallel:
     matrix:
-      - IMPLEMENTATION: ${TEST_IMPLEMENTATIONS}
+      - IMPLEMENTATION:
+          - blocked_traversal
+          - exact_brute
   script:
     - cd BH/build_${ARCH}_${COMPILER}
     - |
       if [[ " ${CI_RUNNER_TAGS[*]} " =~ " neon " ]]; then
-        taskset -c ${CPU_CORE} ./PolarBarnesHut --random -t -n ${NUM_BODIES} -i ${IMPLEMENTATION}
+        taskset -c ${CPU_CORE} ./${BINARY} --random -t -n ${NUM_BODIES} -i ${IMPLEMENTATION}
       else
         ./${BINARY} --random -t -n ${NUM_BODIES} -i ${IMPLEMENTATION}
       fi
