@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdint.h> 
 #include "flop_counter.h"
 
 #if defined(__SSE2__) || defined(__aarch64__)
@@ -105,14 +106,16 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
     double node_mass = node->mass;
     FLOP(1);
     if (node_mass == 0.0) return;
+    if (simde_mm256_movemask_pd(mask) == 0) return; // No particles to interact with
 
     double node_x = node->com_xcomp;
     double node_y = node->com_ycomp;
     double node_z = node->com_zcomp;
 
-    simde__m256d distance = simde_mm256_sqrt_pd(distance2_packed(node, x, y, z));
+    simde__m256d distance = distance2_packed(node, x, y, z);
     // Add softening to prevent division by zero for close particles.
-    distance = simde_mm256_add_pd(distance, simde_mm256_set1_pd(1e-9));
+    distance = simde_mm256_add_pd(distance, simde_mm256_set1_pd(1e-18));
+    distance = simde_mm256_sqrt_pd(distance);
 
     simde__m256d inv_dist = simde_mm256_div_pd(simde_mm256_set1_pd(1.0), distance);
 
@@ -132,14 +135,15 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
     simde__m256d Fy = simde_mm256_mul_pd(scalar_factor, simde_mm256_sub_pd(simde_mm256_setzero_pd(), dy));
     simde__m256d Fz = simde_mm256_mul_pd(scalar_factor, simde_mm256_sub_pd(simde_mm256_setzero_pd(), dz));
     
-    // --- This part correctly calculates the particle's spherical coordinates ---
-    simde__m256d r1 = simde_mm256_sqrt_pd(
-            simde_mm256_fmadd_pd(z, z,
-                simde_mm256_fmadd_pd(y, y,
-                    simde_mm256_mul_pd(x, x))));
+    simde__m256d r1_sq = simde_mm256_fmadd_pd(z, z, simde_mm256_fmadd_pd(y, y, simde_mm256_mul_pd(x, x)));
+    // Soften r1 for acos and division, use r1_sq to preserve sign before sqrt for atan2
+    simde__m256d r1 = simde_mm256_sqrt_pd(simde_mm256_add_pd(r1_sq, simde_mm256_set1_pd(1e-20))); 
 
     simde__m256d phi1 = simde_mm256_atan2_pd(y, x);
-    simde__m256d theta1 = simde_mm256_acos_pd(simde_mm256_div_pd(z, r1));
+    
+    simde__m256d z_div_r1 = simde_mm256_div_pd(z, r1);
+    z_div_r1 = simde_mm256_max_pd(simde_mm256_set1_pd(-1.0), simde_mm256_min_pd(simde_mm256_set1_pd(1.0), z_div_r1));
+    simde__m256d theta1 = simde_mm256_acos_pd(z_div_r1);
 
     simde__m256d sin_t1 = simde_mm256_sin_pd(theta1);
     simde__m256d cos_t1 = simde_mm256_cos_pd(theta1);
@@ -310,24 +314,30 @@ void calculate_forces_v1(const Body_cartesian *bodies, int n_bodies, double *fr,
     for (int i = 0; i < count; i+=BLOCK_SIZE) {
         traverse_packed(root, i, x_array, y_array, z_array, m_array, temp_fr, temp_fphi, temp_ftheta);
     }
+    
+
+    if (count > 0) {
+        for (int i = 0; i < count; i++) {
+            int original_idx = index_array[i];
+            if (original_idx >= 0 && original_idx < n_bodies) { // Bounds check
+                fr[original_idx] = temp_fr[i];
+                fphi[original_idx] = temp_fphi[i];
+                ftheta[original_idx] = temp_ftheta[i];
+            } else {
+                 fprintf(stderr, "Warning: Invalid original_idx %d from index_array[%d] during reordering.\n", original_idx, i);
+            }
+        }
+    }
+
 
     #if DEBUG
-    // print the temp arrays
-    for (int i = 0; i < count; i++) {
-        printf("Body %d: (%f, %f, %f), mass %f, original index %d\n", i, x_array[i], y_array[i], z_array[i], m_array[i], index_array[i]);
-        printf("temp_fr: %f, temp_fphi: %f, temp_ftheta: %f\n", temp_fr[i], temp_fphi[i], temp_ftheta[i]);
-        printf("fr: %f, fphi: %f, ftheta: %f\n", fr[i], fphi[i], ftheta[i]);
+    printf("Final forces (first 10, original order):\n");
+    for (int i = 0; i < 10 && i < n_bodies; i++) {
+        printf("Body %d: fr: %.10e, fphi: %.10e, ftheta: %.10e\n", i, fr[i], fphi[i], ftheta[i]);
+
     }
     #endif
 
-    // Reorder forces back to original input order
-    for (int i = 0; i < count; i++) {
-        fr[index_array[i]] = temp_fr[i];
-        fphi[index_array[i]] = temp_fphi[i];
-        ftheta[index_array[i]] = temp_ftheta[i];
-    }
-
-    // Free all allocated memory
     free(x_array);
     free(y_array);
     free(z_array);
