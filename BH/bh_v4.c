@@ -1,5 +1,6 @@
 #include "bh.h"
-#include "bh_blocked_trig_arena.h"
+#include "bh_v3.h"
+#include "bh_v4.h"
 #include "body.h"
 #include <stdlib.h>
 #include <math.h>
@@ -417,7 +418,7 @@ static void traverse_packed(PolarNode *node, int start_body_idx,
 }
 
 
-void calculate_forces_blocked_trig_arena_precalc(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
+void calculate_forces_v4(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
       // Initialize the arena
       size_t arena_size = n_bodies * sizeof(PolarNode) * 4;
       Arena arena;

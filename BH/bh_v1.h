@@ -8,4 +8,4 @@
   #warning SSE2/NEON support is not available. Code will not compile.
 #endif
 
-void calculate_forces_blocked_trig_simple(const Body_cartesian *bodies, int num_bodies, double *fr, double *fphi, double *ftheta);
+void calculate_forces_v1(const Body_cartesian *bodies, int num_bodies, double *fr, double *fphi, double *ftheta);

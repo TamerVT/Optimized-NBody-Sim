@@ -10,5 +10,11 @@
   #warning SSE2/NEON support is not available. Code will not compile.
 #endif
 
+typedef struct {
+    char *memory;
+    size_t total_size;
+    size_t offset;
+} Arena;
 
-void calculate_forces_blocked_trig_arena_precalc(const Body_cartesian *bodies, int num_bodies, double *fr, double *fphi, double *ftheta);
+
+void calculate_forces_v3(const Body_cartesian *bodies, int num_bodies, double *fr, double *fphi, double *ftheta);

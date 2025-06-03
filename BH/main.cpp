@@ -14,10 +14,10 @@
 extern "C" {
     #include "body.h"
     #include "bh.h"
-    #include "bh_blocked_traversal.h"
-    #include "bh_blocked_trig_simple.h"
-    #include "bh_blocked_trig_arena.h"
-    #include "bh_blocked_trig_arena_precalc.h"
+    #include "bh_v1.h"
+    #include "bh_v2.h"
+    #include "bh_v3.h"
+    #include "bh_v4.h"
     #include "bh_simde.h"
     #include "flop_counter.h"
     #include "brute_wrapper.h"
@@ -32,10 +32,10 @@ extern "C" {
 
 BarnesHutFunc functions[] = {
     &calculate_forces,
-    &calculate_forces_blocked_traversal,
-    &calculate_forces_blocked_trig_simple,
-    &calculate_forces_blocked_trig_arena,
-    &calculate_forces_blocked_trig_arena_precalc,
+    &calculate_forces_v1,
+    &calculate_forces_v2,
+    &calculate_forces_v3,
+    &calculate_forces_v4,
     &brute_wrapper
 
 };
@@ -43,12 +43,16 @@ int num_implementations = ARRAY_SIZE(functions);
 
 
 // names of functions
+// v1: blocked traversal
+// v2: blocked traversal + simplified trig functions
+// v3: blocked traversal + simplified trig functions + arena allocator
+// v4: blocked traversal + simplified trig functions + arena allocator + precalculated trig functions
 const char *names[] = {
     "base",
-    "blocked_traversal",
-    "blocked_trig_simple",
-    "blocked_trig_arena",
-    "blocked_trig_arena_precalc",
+    "v1",
+    "v2",
+    "v3",
+    "v4",
     "exact_brute"
 };
 

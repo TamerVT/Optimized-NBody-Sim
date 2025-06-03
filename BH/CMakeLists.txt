@@ -18,10 +18,10 @@ option(ENABLE_ASSEMBLY_OUTPUT "Generate assembly output for specified files" OFF
 set(SOURCES
     main.cpp
     bh.c
-    bh_blocked_traversal.c
-    bh_blocked_trig_simple.c
-    bh_blocked_trig_arena.c
-    bh_blocked_trig_arena_precalc.c
+    bh_v1.c
+    bh_v2.c
+    bh_v3.c
+    bh_v4.c
     bh_simde.c
     flop_counter.c
     argparse/argparse.c

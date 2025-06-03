@@ -1,5 +1,5 @@
 #include "bh.h"
-#include "bh_blocked_traversal.h"
+#include "bh_v1.h"
 #include "body.h"
 #include <stdlib.h>
 #include <math.h>
@@ -269,7 +269,7 @@ static void traverse_packed(PolarNode *node, int start_body_idx, double *x_array
 }
 
 
-void calculate_forces_blocked_traversal(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
+void calculate_forces_v1(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
     PolarNode *root = new_pnode();
     FLOP(2);
     root->r_min = 0.0; root->r_max = sqrt(3.0);
