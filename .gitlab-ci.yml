@@ -48,7 +48,7 @@ variables:
         ./${BINARY}_flop --random -n ${NUM_BODIES} -i base
       fi
 
-.benchmark_python_template: &benchmark_python_template
+.benchmark_template: &benchmark_template
   stage: benchmark
   when: manual
   allow_failure: true
