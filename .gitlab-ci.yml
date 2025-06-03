@@ -10,6 +10,11 @@ variables:
   GIT_SUBMODULE_STRATEGY: recursive
   CPU_CORE: 5 # CPU number 5 is isolated on Odroid N2
   BINARY: PolarBarnesHut_max # max is most optimized
+  BENCH_IMPLEMENTATIONS: base blocked_traversal
+  BENCH_BODIES: 1000 5000 10000 25000 50000
+  TEST_IMPLEMENTATIONS:
+    - blocked_traversal
+    - exact_brute
 
 .job_template: &job_template
   artifacts:
@@ -26,13 +31,16 @@ variables:
 
 .test_template: &test_template
   stage: test
+  parallel:
+    matrix:
+      - IMPLEMENTATION: ${TEST_IMPLEMENTATIONS}
   script:
     - cd BH/build_${ARCH}_${COMPILER}
     - |
       if [[ " ${CI_RUNNER_TAGS[*]} " =~ " neon " ]]; then
-        taskset -c ${CPU_CORE} ./PolarBarnesHut --random -t -n ${NUM_BODIES}
+        taskset -c ${CPU_CORE} ./PolarBarnesHut --random -t -n ${NUM_BODIES} -i ${IMPLEMENTATION}
       else
-        ./${BINARY} --random -t -n ${NUM_BODIES}
+        ./${BINARY} --random -t -n ${NUM_BODIES} -i ${IMPLEMENTATION}
       fi
 
 .simulation_template: &simulation_template
@@ -57,16 +65,15 @@ variables:
   script:
     - cd BH/build_${ARCH}_${COMPILER}
     - |
-      # Run comprehensive benchmarks
       if [ "${ARCH}" = "neon" ]; then
         taskset -c ${CPU_CORE} python3 ../../scripts/cli_benchmark.py ./${BINARY} \
-          --implementations default blocked_traversal \
-          --bodies 1000 5000 10000 25000 50000 \
+          --implementations ${BENCH_IMPLEMENTATIONS} \
+          --bodies ${BENCH_BODIES} \
           --iterations 2 --no-sudo | tee benchmark_results.txt
       else
         python3 ../../scripts/cli_benchmark.py ./${BINARY} \
-          --implementations default blocked_traversal \
-          --bodies 1000 5000 10000 25000 50000 \
+          --implementations ${BENCH_IMPLEMENTATIONS} \
+          --bodies ${BENCH_BODIES} \
           --iterations 2 --no-sudo | tee benchmark_results.txt
       fi
   artifacts:
