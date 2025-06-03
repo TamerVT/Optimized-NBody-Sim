@@ -88,7 +88,7 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         list(APPEND OPT_FLAGS_OPT_PLUS -fipa-cp-clone -floop-interchange)
         list(APPEND OPT_FLAGS_OPT_PLUS -floop-unroll-and-jam)
     elseif(IS_ARM AND NOT APPLE)
-        list(APPEND OPT_FLAGS_OPT_PLUS -mfpu=neon-fp-armv8)
+        list(APPEND OPT_FLAGS_OPT_PLUS -march=armv8-a+crc -mtune=cortex-a57)
     endif()
 
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
