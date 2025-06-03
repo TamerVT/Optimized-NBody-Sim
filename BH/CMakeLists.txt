@@ -160,8 +160,8 @@ function(create_target target_name opt_level enable_flop_counter)
     endif()
 
     # FLOP counter control - applies to all targets based on global option
-    if(NOT enable_flop_counter)
-        target_compile_definitions(${target_name} PRIVATE DISABLE_FLOP_COUNT)
+    if(enable_flop_counter)
+        target_compile_definitions(${target_name} PRIVATE ENABLE_FLOP_COUNT)
     endif()
 
     # Common settings
@@ -250,7 +250,7 @@ if(ENABLE_ASSEMBLY_OUTPUT)
         # Always disable FLOP counting for assembly generation
         add_custom_command(
             OUTPUT ${output_file}
-            COMMAND ${CMAKE_C_COMPILER} -DDISABLE_FLOP_COUNT -S
+            COMMAND ${CMAKE_C_COMPILER} -S
                 -o ${output_file}
                 ${CMAKE_CURRENT_SOURCE_DIR}/${input_file}
                 -I${PROJECT_SOURCE_DIR}

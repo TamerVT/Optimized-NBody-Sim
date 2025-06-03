@@ -74,7 +74,7 @@ int test(const Body_cartesian *bodies, int num_bodies, BarnesHutFunc func, int n
 int test(const Body_cartesian *bodies, int num_bodies, BarnesHutFunc func1, BarnesHutFunc func2, int num_iterations);
 
 
-int simulation(Body_cartesian *bodies, int num_bodies, BarnesHutFunc func, int count_flops, int num_iterations, std::vector<PerformanceMetrics> &perf_metrics);
+int simulation(Body_cartesian *bodies, int num_bodies, BarnesHutFunc func, int num_iterations, std::vector<PerformanceMetrics> &perf_metrics);
 
 int get_num_bodies_from_file(const char *filename);
 Body_cartesian* read_bodies_from_file(const char *filename);
