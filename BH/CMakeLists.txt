@@ -21,6 +21,7 @@ set(SOURCES
     bh_blocked_traversal.c
     bh_blocked_trig_simple.c
     bh_blocked_trig_arena.c
+    bh_blocked_trig_arena_precalc.c
     bh_simde.c
     flop_counter.c
     argparse/argparse.c
