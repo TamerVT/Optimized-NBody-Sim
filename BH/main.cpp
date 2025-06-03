@@ -26,12 +26,9 @@ extern "C" {
 #include <perfcpp/event_counter.h>
 #endif
 
-#ifdef __APPLE__
-#endif
 
 BarnesHutFunc functions[] = {
     &calculate_forces,
-    &calculate_forces_simde,
     &calculate_forces_blocked_traversal,
     &brute_wrapper
 
@@ -41,8 +38,7 @@ int num_implementations = ARRAY_SIZE(functions);
 
 // names of functions
 const char *names[] = {
-    "calculate_forces",
-    "calculate_forces_simde",
+    "base",
     "blocked_traversal",
     "exact_brute"
 };
@@ -317,8 +313,8 @@ Body_cartesian* read_bodies_from_file(const char *filename, int n_bodies) {
         double m, x, y, z, vx, vy, vz;
         int got = std::sscanf(
             line,
-            "%lf %lf %lf %lf %*lf %*lf %*lf",
-            &m, &x, &y, &z
+            "%lf %lf %lf %lf %lf %lf %lf",
+            &m, &x, &y, &z, &vx, &vy, &vz
         );
 
         if (got != 4) {
