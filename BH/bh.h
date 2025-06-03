@@ -9,7 +9,7 @@
 #define PI    3.14159265358979323846 /* why not use M_PI ?*/
 
 PolarNode *new_pnode(void);
-void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, double m);
+void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, double m, int body_idx);
 void polar_force(PolarNode *n, double xcomp, double ycomp, double zcomp, double m,
                  double *fr, double *fphi, double *ftheta);
 void fill_space(Body *bodies, int num_bodies);

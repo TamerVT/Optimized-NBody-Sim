@@ -148,7 +148,14 @@ int test(const Body_cartesian *bodies, int n, BarnesHutFunc func, int num_iterat
     return test(bodies, n, base_implementation, func, num_iterations);
 }
 
-int simulation(Body_cartesian *bodies, int n, BarnesHutFunc func, int count_flops, int num_iterations, std::vector<PerformanceMetrics> &perf_metrics, std::vector<uint64_t> &flop_metrics) {
+int simulation(Body_cartesian *bodies,
+    int n, BarnesHutFunc func,
+    int num_iterations,
+    std::vector<PerformanceMetrics> &perf_metrics
+    #ifdef ENABLE_FLOP_COUNT
+    ,std::vector<uint64_t> &flop_metrics
+    #endif
+) {
     double *fr_a = (double *)calloc(n, sizeof(double));
     double *fphi_a = (double *)calloc(n, sizeof(double));
     double *ftheta_a = (double *)calloc(n, sizeof(double));
@@ -168,9 +175,9 @@ int simulation(Body_cartesian *bodies, int n, BarnesHutFunc func, int count_flop
     #endif
 
     for (int i=0; i<num_iterations; i++){
-        if (count_flops) {
+        #ifdef ENABLE_FLOP_COUNT
             flop_reset();
-        }
+        #endif
 
         #ifdef PERFORMANCE_METRICS
         #ifdef __linux__
@@ -199,12 +206,13 @@ int simulation(Body_cartesian *bodies, int n, BarnesHutFunc func, int count_flop
         perf_metrics[i] = metrics;
         #endif
 
-        uint64_t f = 0;
-        if (count_flops) {
-            f = flop_take();
-        }
-        flop_metrics[i] = f;
 
+        #ifdef ENABLE_FLOP_COUNT
+        uint64_t f = 0;
+        f = flop_take();
+
+        flop_metrics[i] = f;
+        #endif
 
         if (i < num_iterations - 1) {
             // zero out fr_a, fphi_a, ftheta_a, fr_b, fphi_b, ftheta_b
@@ -365,7 +373,6 @@ int main(int argc, const char **argv) {
     const char *path = NULL;
     const char *implementation = NULL;
 
-    int count_flops = false;
     int print_implementations = false;
 
     struct argparse_option options[] = {
@@ -378,7 +385,6 @@ int main(int argc, const char **argv) {
         OPT_INTEGER('n', "num_bodies", &num_bodies, "number of bodies in simulation", NULL, 0, 0),
         OPT_INTEGER(0, "iterations", &num_iterations, "number of iterations to run", NULL, 0, 0),
         OPT_GROUP("Output options"),
-        OPT_BOOLEAN('c', "count_flops", &count_flops, "count flops and print", NULL, 0, 0),
         OPT_BOOLEAN(0, "print_implementations", &print_implementations, "print available implementations", NULL, 0, 0),
         OPT_END(),
     };
@@ -411,9 +417,9 @@ int main(int argc, const char **argv) {
         return 0;
     }
 
-    if (count_flops) {
+    #ifdef ENABLE_FLOP_COUNT
         printf("[INFO] Flops counting enabled: don't use for cycle counting\n");
-    }
+    #endif
 
     BarnesHutFunc bh_func = NULL;
     if (implementation == NULL) {
@@ -488,7 +494,9 @@ int main(int argc, const char **argv) {
 
     // vector of PerformanceMetrics
     std::vector<PerformanceMetrics> perf_metrics(num_iterations);
+    #ifdef ENABLE_FLOP_COUNT
     std::vector<uint64_t>           flop_metrics(num_iterations);
+    #endif
 
     if (path && !run_test) {
 
@@ -506,12 +514,16 @@ int main(int argc, const char **argv) {
             return 1;
         }
 
-        int ret = simulation(bodies, num_bodies, bh_func, count_flops, num_iterations, perf_metrics, flop_metrics);
+        int ret = simulation(bodies, num_bodies, bh_func, num_iterations, perf_metrics
+           #ifdef ENABLE_FLOP_COUNT
+           ,flop_metrics
+           #endif
+        );
         if (ret != 0) {
             fprintf(stderr, "File simulation failed with error code %d\n", ret);
             return ret;
         }
-
+        #ifdef ENABLE_FLOP_COUNT
         uint64_t sum = 0;
         for (size_t i = 0; i < flop_metrics.size(); i++) {
             sum += flop_metrics[i];
@@ -520,9 +532,10 @@ int main(int argc, const char **argv) {
         double average = 0.0;
         if (!flop_metrics.empty()) {
             average = static_cast<double>(sum) / flop_metrics.size();
-        }       
+        }
 
         printf("Average flops over %zu iterations: %.2f\n", flop_metrics.size(), average);
+        #endif
         print_perf_metrics(perf_metrics);
         return 0;
     }
@@ -540,7 +553,11 @@ int main(int argc, const char **argv) {
         }
         get_random_bodies(num_bodies, bodies);
 
-        int ret = simulation(bodies, num_bodies, bh_func, count_flops, num_iterations, perf_metrics, flop_metrics);
+        int ret = simulation(bodies, num_bodies, bh_func, num_iterations, perf_metrics
+            #ifdef ENABLE_FLOP_COUNT
+            ,flop_metrics
+            #endif
+        );
         if (ret != 0) {
             fprintf(stderr, "Random simulation failed with error code %d\n", ret);
             free(bodies);
@@ -549,6 +566,7 @@ int main(int argc, const char **argv) {
 
         print_perf_metrics(perf_metrics);
 
+        #ifdef ENABLE_FLOP_COUNT
         uint64_t sum = 0;
         for (size_t i = 0; i < flop_metrics.size(); i++) {
             sum += flop_metrics[i];
@@ -557,9 +575,10 @@ int main(int argc, const char **argv) {
         double average = 0.0;
         if (!flop_metrics.empty()) {
             average = static_cast<double>(sum) / flop_metrics.size();
-        }       
+        }
 
         printf("Average flops over %zu iterations: %.2f\n", flop_metrics.size(), average);
+        #endif
 
         free(bodies);
         return 0;

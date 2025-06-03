@@ -35,7 +35,7 @@ static bool is_leaf(PolarNode *node) {
 }
 
 // linearize tree by traversing with DFS
-static int linearize_tree(PolarNode *node, double *x_array, double *y_array, double *z_array, double *m_array) {
+static int linearize_tree(PolarNode *node, double *x_array, double *y_array, double *z_array, double *m_array, int *index_array) {
     if (!node) return 0;
 
     if (is_leaf(node)){
@@ -47,13 +47,14 @@ static int linearize_tree(PolarNode *node, double *x_array, double *y_array, dou
         *y_array = node->com_ycomp;
         *z_array = node->com_zcomp;
         *m_array = node->mass;
+        *index_array = node->body_index;
         return 1;
     }
     // internal node
     int count = 0;
     for (int i = 0; i < 8; ++i) {
         if (node->child[i]) {
-            count += linearize_tree(node->child[i], x_array + count, y_array + count, z_array + count, m_array + count);
+            count += linearize_tree(node->child[i], x_array + count, y_array + count, z_array + count, m_array + count, index_array + count);
         }
     }
     return count;
@@ -286,7 +287,7 @@ void calculate_forces_blocked_trig_simple(const Body_cartesian *bodies, int n_bo
         #ifdef DEBUG
             // printf("Inserting body %d, x:%f, y:%f, z:%f\n", i, bodies[i].x, bodies[i].y, bodies[i].z);
         #endif
-        polar_insert(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m);
+        polar_insert(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m, i);
     }
 
     // linearize the tree
@@ -294,8 +295,9 @@ void calculate_forces_blocked_trig_simple(const Body_cartesian *bodies, int n_bo
     double *y_array = malloc(sizeof(double) * n_bodies);
     double *z_array = malloc(sizeof(double) * n_bodies);
     double *m_array = malloc(sizeof(double) * n_bodies);
+    int *index_array = malloc(sizeof(int) * n_bodies);
 
-    int count = linearize_tree(root, x_array, y_array, z_array, m_array);
+    int count = linearize_tree(root, x_array, y_array, z_array, m_array, index_array);
 
     #if DEBUG
     printf("count: %d\n", count);

@@ -20,6 +20,7 @@ typedef struct PolarNode {
     double t_min, t_max;                         /* angular bounds [rad] theta                          */
     double p_min, p_max;                         /* angular bounds [rad] phi                            */
     struct PolarNode *child[8];                  /* inner/outer × low/high angle x upper/lower angle    */
+    int body_index;                              /* original index of the body in the input array       */
 } PolarNode;
 
 #endif // BODY_H

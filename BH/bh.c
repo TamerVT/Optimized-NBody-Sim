@@ -7,8 +7,8 @@
 
 static inline double distance(double x1, double y1, double z1, double x2, double y2, double z2)
 {
-    // assuming sqrt is one flop, which apparently is the case in literature
-    FLOP(9);
+    FLOP(12); //sqrt
+    FLOP(8);
 
     double dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
     return sqrt(dx*dx + dy*dy + dz*dz);
@@ -22,7 +22,7 @@ void force(double m1, double x1, double y1, double z1,
     
     double r12 = distance(x1, y1, z1, x2, y2, z2); 
 
-    FLOP(49);      
+    FLOP(42);      
     double inv_r12 = 1.0 / (r12 + 1e-9);      
     
     double dx = x2 - x1;
@@ -34,10 +34,14 @@ void force(double m1, double x1, double y1, double z1,
     double Fy = f_mag * dy * inv_r12;
     double Fz = f_mag * dz * inv_r12;
 
+    FLOP(12);
     double r1 = sqrt(x1 * x1 + y1 * y1 + z1 * z1) + 1e-9;   
-    double phi1   = atan2(y1, x1);                          
+    FLOP(40);
+    double phi1   = atan2(y1, x1);       
+    FLOP(40);                   
     double theta1 = acos(z1 / r1);                          
 
+    FLOP(120);
     double sin_t1 = sin(theta1),  cos_t1 = cos(theta1);
     double sin_p1 = sin(phi1),    cos_p1 = cos(phi1);
 
@@ -52,9 +56,14 @@ void force(double m1, double x1, double y1, double z1,
 
 static int quadrant_polar(const PolarNode *n, double xcomp, double ycomp, double zcomp)
 {
-    FLOP(23);
+    // only addition and multiplications
+    FLOP(18);
+
+    FLOP(12);
     double r = sqrt(xcomp*xcomp + ycomp*ycomp + zcomp*zcomp) + 1e-9;
+    FLOP(40);
     double theta = atan2(ycomp, xcomp);
+    FLOP(40);
     double phi = acos(zcomp/r);
     if (theta < 0) theta += 2*PI;
 
@@ -93,7 +102,7 @@ PolarNode *new_pnode(void)
     return (PolarNode *)calloc(1, sizeof(PolarNode));
 }
 
-void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, double m)
+void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, double m, int body_idx)
 {
     FLOP(0);
     if (root->mass == 0.0) {                       /* empty cell → store body      */
@@ -101,6 +110,7 @@ void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, dou
         root->com_xcomp = xcomp;
         root->com_ycomp = ycomp;
         root->com_zcomp = zcomp;
+        root->body_index = body_idx;
         return;
     }
 
@@ -112,6 +122,8 @@ void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, dou
         && root->child[5] == NULL
         && root->child[6] == NULL
         && root->child[7] == NULL) {                  /* first subdivision            */
+        int old_body_index = root->body_index;
+        root->body_index = -1;
         int oldq = quadrant_polar(root, root->com_xcomp, root->com_ycomp, root->com_zcomp);
         double rmin, rmax, tmin, tmax, pmin, pmax;
         quad_polar_bbox(root, oldq, &rmin, &rmax, &tmin, &tmax, &pmin, &pmax);
@@ -121,7 +133,7 @@ void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, dou
         c->p_min = pmin; c->p_max = pmax;
         root->child[oldq] = c;
 
-        polar_insert(c, root->com_xcomp, root->com_ycomp, root->com_zcomp, root->mass);
+        polar_insert(c, root->com_xcomp, root->com_ycomp, root->com_zcomp, root->mass, old_body_index);
     }
 
     int q = quadrant_polar(root, xcomp, ycomp, zcomp);
@@ -134,13 +146,14 @@ void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, dou
         c->p_min = pmin; c->p_max = pmax;
         root->child[q] = c;
     }
-    polar_insert(root->child[q], xcomp, ycomp, zcomp, m);
+    polar_insert(root->child[q], xcomp, ycomp, zcomp, m, body_idx);
 
     double M = root->mass + m;
     root->com_xcomp = (root->com_xcomp*root->mass + xcomp*m) / M;
     root->com_ycomp = (root->com_ycomp*root->mass + ycomp*m) / M;
     root->com_zcomp = (root->com_zcomp*root->mass + zcomp*m) / M;
     root->mass = M;
+    root->body_index = body_idx;
 }
 
 void polar_force(PolarNode *n, double xcomp, double ycomp, double zcomp, double m,
@@ -158,17 +171,18 @@ void polar_force(PolarNode *n, double xcomp, double ycomp, double zcomp, double 
     double dphi_arc = n->r_max * (n->p_max - n->p_min);
 
     double max_sin_phi_in_cell;
-    FLOP(5);
+    FLOP(2);
     if (n->p_min <= PI / 2.0 && n->p_max >= PI / 2.0) {
         max_sin_phi_in_cell = 1.0;
     } else {
+        FLOP(60);
         max_sin_phi_in_cell = fmax(sin(n->p_min), sin(n->p_max));
     }
 
     FLOP(3); 
     double dtheta_arc = n->r_max * max_sin_phi_in_cell * (n->t_max - n->t_min);
 
-    FLOP(2); 
+    
     double size = fmax(dr, fmax(dphi_arc, dtheta_arc));
 
     double dist = distance(xcomp, ycomp, zcomp, n->com_xcomp, n->com_ycomp, n->com_zcomp);
@@ -308,7 +322,7 @@ void calculate_forces(const Body_cartesian *bodies, int n_bodies, double *fr, do
     root->p_min = 0.0; root->p_max = PI;
 
     for (int i = 0; i < n_bodies; ++i) {
-        polar_insert(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m);
+        polar_insert(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m, i);
     }
 
     // calculate forces using the tree
