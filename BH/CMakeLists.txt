@@ -63,53 +63,53 @@ endif()
 set(OPT_FLAGS_OPT -O3 -DNDEBUG)
 set(LINK_FLAGS_OPT)
 
-# OPT_PLUS level: -O3 -march=native -funroll-loops
-set(OPT_FLAGS_OPT_PLUS -O3 -DNDEBUG -funroll-loops -finline-functions)
-set(LINK_FLAGS_OPT_PLUS)
+# MAX level: -O3 -march=native -funroll-loops
+set(OPT_FLAGS_MAX -O3 -DNDEBUG -funroll-loops -finline-functions)
+set(LINK_FLAGS_MAX)
 
-# Architecture-specific native flags for OPT_PLUS
+# Architecture-specific native flags for MAX
 if(IS_ARM)
     if(APPLE)
-        list(APPEND OPT_FLAGS_OPT_PLUS -march=native)
+        list(APPEND OPT_FLAGS_MAX -march=native)
     else()
-        list(APPEND OPT_FLAGS_OPT_PLUS -mcpu=native)
+        list(APPEND OPT_FLAGS_MAX -mcpu=native)
     endif()
 elseif(IS_X86_64)
-    list(APPEND OPT_FLAGS_OPT_PLUS -march=native -mtune=native)
+    list(APPEND OPT_FLAGS_MAX -march=native -mtune=native)
 else()
-    list(APPEND OPT_FLAGS_OPT_PLUS -march=native)
+    list(APPEND OPT_FLAGS_MAX -march=native)
 endif()
 
-# Compiler-specific optimizations for OPT_PLUS
+# Compiler-specific optimizations for MAX
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     if(IS_X86_64)
-        list(APPEND OPT_FLAGS_OPT_PLUS -mfma -mavx2 -msse4.2)
-        list(APPEND OPT_FLAGS_OPT_PLUS -fgcse-after-reload -fpredictive-commoning)
-        list(APPEND OPT_FLAGS_OPT_PLUS -fipa-cp-clone -floop-interchange)
-        list(APPEND OPT_FLAGS_OPT_PLUS -floop-unroll-and-jam)
+        list(APPEND OPT_FLAGS_MAX -mfma -mavx2 -msse4.2)
+        list(APPEND OPT_FLAGS_MAX -fgcse-after-reload -fpredictive-commoning)
+        list(APPEND OPT_FLAGS_MAX -fipa-cp-clone -floop-interchange)
+        list(APPEND OPT_FLAGS_MAX -floop-unroll-and-jam)
     elseif(IS_ARM AND NOT APPLE)
-        list(APPEND OPT_FLAGS_OPT_PLUS -march=armv8-a+crc -mtune=cortex-a57)
+        list(APPEND OPT_FLAGS_MAX -march=armv8-a+crc -mtune=cortex-a57)
     endif()
 
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     if(IS_X86_64)
-        list(APPEND OPT_FLAGS_OPT_PLUS -mfma -mavx2 -msse4.2)
-        # Enable vectorization for OPT_PLUS with Clang
-        list(APPEND OPT_FLAGS_OPT_PLUS -fvectorize -fslp-vectorize)
+        list(APPEND OPT_FLAGS_MAX -mfma -mavx2 -msse4.2)
+        # Enable vectorization for MAX with Clang
+        list(APPEND OPT_FLAGS_MAX -fvectorize -fslp-vectorize)
     endif()
 endif()
 
-# Link Time Optimization for OPT_PLUS
-list(APPEND OPT_FLAGS_OPT_PLUS -flto)
-list(APPEND LINK_FLAGS_OPT_PLUS -flto)
+# Link Time Optimization for MAX
+list(APPEND OPT_FLAGS_MAX -flto)
+list(APPEND LINK_FLAGS_MAX -flto)
 
-# Platform-specific link optimizations for OPT and OPT_PLUS
+# Platform-specific link optimizations for OPT and MAX
 if(NOT APPLE)
     list(APPEND LINK_FLAGS_OPT -Wl,-O3 -Wl,--gc-sections -Wl,--strip-all)
-    list(APPEND LINK_FLAGS_OPT_PLUS -Wl,-O3 -Wl,--gc-sections -Wl,--strip-all)
+    list(APPEND LINK_FLAGS_MAX -Wl,-O3 -Wl,--gc-sections -Wl,--strip-all)
 else()
     list(APPEND LINK_FLAGS_OPT -Wl,-dead_strip)
-    list(APPEND LINK_FLAGS_OPT_PLUS -Wl,-dead_strip)
+    list(APPEND LINK_FLAGS_MAX -Wl,-dead_strip)
 endif()
 
 # =============================================================================
@@ -154,9 +154,9 @@ function(create_target target_name opt_level enable_flop_counter)
     elseif(opt_level STREQUAL "OPT")
         target_compile_options(${target_name} PRIVATE ${OPT_FLAGS_OPT})
         target_link_options(${target_name} PRIVATE ${LINK_FLAGS_OPT})
-    elseif(opt_level STREQUAL "OPT_PLUS")
-        target_compile_options(${target_name} PRIVATE ${OPT_FLAGS_OPT_PLUS})
-        target_link_options(${target_name} PRIVATE ${LINK_FLAGS_OPT_PLUS})
+    elseif(opt_level STREQUAL "MAX")
+        target_compile_options(${target_name} PRIVATE ${OPT_FLAGS_MAX})
+        target_link_options(${target_name} PRIVATE ${LINK_FLAGS_MAX})
     endif()
 
     # FLOP counter control - applies to all targets based on global option
@@ -200,18 +200,17 @@ if(ENABLE_FLOP_COUNTER)
     # OPT optimization level
     create_target(PolarBarnesHut_opt_flop OPT ENABLE_FLOP_COUNTER)
 
-    # OPT_PLUS optimization level
-    create_target(PolarBarnesHut_opt_plus_flop OPT_PLUS ENABLE_FLOP_COUNTER)
-else()
-    # BASE optimization level
-    create_target(PolarBarnesHut_base BASE NO)
-
-    # OPT optimization level
-    create_target(PolarBarnesHut_opt OPT NO)
-
-    # OPT_PLUS optimization level
-    create_target(PolarBarnesHut_opt_plus OPT_PLUS NO)
+    # MAX optimization level
+    create_target(PolarBarnesHut_max_flop MAX ENABLE_FLOP_COUNTER)
 endif()
+# BASE optimization level
+create_target(PolarBarnesHut_base BASE NO)
+
+# OPT optimization level
+create_target(PolarBarnesHut_opt OPT NO)
+
+# MAX optimization level
+create_target(PolarBarnesHut_max MAX NO)
 
 
 
@@ -237,8 +236,8 @@ if(ENABLE_ASSEMBLY_OUTPUT)
             set(ASM_FLAGS ${BASE_COMPILE_FLAGS} ${OPT_FLAGS_BASE})
         elseif(opt_level STREQUAL "opt")
             set(ASM_FLAGS ${BASE_COMPILE_FLAGS} ${OPT_FLAGS_OPT})
-        elseif(opt_level STREQUAL "opt_plus")
-            set(ASM_FLAGS ${BASE_COMPILE_FLAGS} ${OPT_FLAGS_OPT_PLUS})
+        elseif(opt_level STREQUAL "max")
+            set(ASM_FLAGS ${BASE_COMPILE_FLAGS} ${OPT_FLAGS_MAX})
         endif()
 
         # Apple-specific SIMDe include
@@ -270,7 +269,7 @@ if(ENABLE_ASSEMBLY_OUTPUT)
     foreach(src_file IN LISTS ASM_DUMP_FILES)
         add_assembly_output(${src_file} base)
         add_assembly_output(${src_file} opt)
-        add_assembly_output(${src_file} opt_plus)
+        add_assembly_output(${src_file} max)
     endforeach()
 endif()
 
@@ -285,12 +284,12 @@ message(STATUS "")
 message(STATUS "Created 3 targets:")
 if(ENABLE_FLOP_COUNTER)
     message(STATUS "  - PolarBarnesHut_base_flop (no optimization, vectorization disabled)")
-    message(STATUS "  - PolarBarnesHut_opt_flop (-O3, vectorization enabled)")
-    message(STATUS "  - PolarBarnesHut_opt_plus_flop (-O3 -march=native -funroll-loops, vectorization enabled)")
+    message(STATUS "  - PolarBarnesHut_opt_flop (-O3)")
+    message(STATUS "  - PolarBarnesHut_max_flop (-O3 -march=native, ...)")
 endif()
 message(STATUS "  - PolarBarnesHut_base (no optimization, vectorization disabled)")
-message(STATUS "  - PolarBarnesHut_opt (-O3, vectorization enabled)")
-message(STATUS "  - PolarBarnesHut_opt_plus (-O3 -march=native -funroll-loops, vectorization enabled)")
+message(STATUS "  - PolarBarnesHut_opt (-O3)")
+message(STATUS "  - PolarBarnesHut_max (-O3 -march=native, ...)")
 message(STATUS "")
 if(ENABLE_ASSEMBLY_OUTPUT)
     message(STATUS "Assembly output enabled in: ${ASM_OUTPUT_DIR}")
