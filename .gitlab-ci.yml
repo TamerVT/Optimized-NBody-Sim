@@ -58,19 +58,17 @@ variables:
     - cd BH/build_${ARCH}_${COMPILER}
     - |
       # Run comprehensive benchmarks
-      if [[ " ${CI_RUNNER_TAGS[*]} " =~ " neon " ]]; then
-        # Use taskset for NEON
+      if [ "${ARCH}" = "neon" ]; then
         taskset -c ${CPU_CORE} python3 ../../scripts/benchmark.py ./${BINARY} \
           --implementations default blocked_traversal \
           --bodies 1000 5000 10000 25000 50000 \
-          --iterations 2
+          --iterations 2 | tee benchmark_results.txt
       else
-        # Regular execution for AVX
-        python3 ./../scripts/benchmark.py ./${BINARY} \
+        python3 ../../scripts/benchmark.py ./${BINARY} \
           --implementations default blocked_traversal \
           --bodies 1000 5000 10000 25000 50000 \
-          --iterations 2
-      fi > benchmark_results.txt 2>&1
+          --iterations 2 | tee benchmark_results.txt
+      fi
   artifacts:
     when: always
     expire_in: 1 week
