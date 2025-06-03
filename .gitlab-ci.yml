@@ -195,3 +195,17 @@ benchmark_neon_clang:
   variables:
     ARCH: neon
     COMPILER: clang
+
+benchmark_avx_clang:
+  <<: *job_template
+  <<: *benchmark_template
+  tags:
+    - avx
+  dependencies:
+    - build_avx_clang
+  needs:
+    - job: build_avx_clang
+      artifacts: true
+  variables:
+    ARCH: avx
+    COMPILER: clang
