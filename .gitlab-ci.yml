@@ -22,7 +22,7 @@ variables:
     - mkdir -p BH/build_${ARCH}_${COMPILER}
     - cd BH/build_${ARCH}_${COMPILER}
     - cmake ..
-    - make # don't build concurrently to only saturate one core
+    - make -j3
 
 .test_template: &test_template
   stage: test
@@ -59,12 +59,12 @@ variables:
     - |
       # Run comprehensive benchmarks
       if [ "${ARCH}" = "neon" ]; then
-        taskset -c ${CPU_CORE} python3 ../../scripts/benchmark.py ./${BINARY} \
+        taskset -c ${CPU_CORE} python3 ../../scripts/cli_benchmark.py ./${BINARY} \
           --implementations default blocked_traversal \
           --bodies 1000 5000 10000 25000 50000 \
           --iterations 2 | tee benchmark_results.txt
       else
-        python3 ../../scripts/benchmark.py ./${BINARY} \
+        python3 ../../scripts/cli_benchmark.py ./${BINARY} \
           --implementations default blocked_traversal \
           --bodies 1000 5000 10000 25000 50000 \
           --iterations 2 | tee benchmark_results.txt
