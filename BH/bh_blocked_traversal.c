@@ -19,7 +19,7 @@
 #define THETA2 0.25
 
 
-void print_m256d(const char* name, simde__m256d vec) {
+static void print_m256d(const char* name, simde__m256d vec) {
     double data[4];
     simde_mm256_storeu_pd(data, vec); // Store the vector data into an array
 
@@ -29,13 +29,13 @@ void print_m256d(const char* name, simde__m256d vec) {
 
 #define BLOCK_SIZE 4    //should be multiple of 4 (or vector size of platform)
 
-bool is_leaf(PolarNode *node) {
+static bool is_leaf(PolarNode *node) {
     return node->child[0] == NULL && node->child[1] == NULL && node->child[2] == NULL && node->child[3] == NULL &&
            node->child[4] == NULL && node->child[5] == NULL && node->child[6] == NULL && node->child[7] == NULL;
 }
 
 // linearize tree by traversing with DFS
-int linearize_tree(PolarNode *node, double *x_array, double *y_array, double *z_array, double *m_array) {
+static int linearize_tree(PolarNode *node, double *x_array, double *y_array, double *z_array, double *m_array) {
     if (!node) return 0;
 
     if (is_leaf(node)){
@@ -59,7 +59,7 @@ int linearize_tree(PolarNode *node, double *x_array, double *y_array, double *z_
     return count;
 }
 
-simde__m256d distance2_packed(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z){
+static simde__m256d distance2_packed(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z){
     simde__m256d node_x = simde_mm256_set1_pd(node->com_xcomp);
     simde__m256d node_y = simde_mm256_set1_pd(node->com_ycomp);
     simde__m256d node_z = simde_mm256_set1_pd(node->com_zcomp);
@@ -75,7 +75,7 @@ simde__m256d distance2_packed(PolarNode *node, simde__m256d x, simde__m256d y, s
     return r_sq_geom;
 }
 
-double node_size(PolarNode *n) {
+static double node_size(PolarNode *n) {
     FLOP(1);
     double dr = n->r_max - n->r_min;
 
@@ -97,83 +97,78 @@ double node_size(PolarNode *n) {
     return fmax(dr, fmax(dphi_arc, dtheta_arc));
 }
 
-void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z,
-                                  simde__m256d particle_masses, simde__m256d mask,
-                                  simde__m256d *f_r_accum, simde__m256d *f_phi_accum, simde__m256d *f_theta_accum) {
+static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z, simde__m256d m, simde__m256d mask, simde__m256d *f_x, simde__m256d *f_y, simde__m256d *f_z) {
+    // NOTE: This function calculates polar forces. The input pointers *f_x, *f_y, *f_z
+    // are assumed to be accumulators for the polar components F_r, F_phi, and F_theta.
 
-    double node_mass_scalar = node->mass;
-    if (node_mass_scalar == 0.0) {
-        return;
-    }
+    double node_mass = node->mass;
+    FLOP(1);
+    if (node_mass == 0.0) return;
 
-    // Setup Constants 
-    // Pre-multiply G * node_mass as scalars before broadcasting.
-    const simde__m256d G_node_mass_vec = simde_mm256_set1_pd(G * node_mass_scalar);
+    double node_x = node->com_xcomp;
+    double node_y = node->com_ycomp;
+    double node_z = node->com_zcomp;
 
-    const simde__m256d node_pos_x = simde_mm256_set1_pd(node->com_xcomp);
-    const simde__m256d node_pos_y = simde_mm256_set1_pd(node->com_ycomp);
-    const simde__m256d node_pos_z = simde_mm256_set1_pd(node->com_zcomp);
-    const simde__m256d one = simde_mm256_set1_pd(1.0);
-    const simde__m256d eps = simde_mm256_set1_pd(1e-9);
+    simde__m256d distance = simde_mm256_sqrt_pd(distance2_packed(node, x, y, z));
+    // Add softening to prevent division by zero for close particles.
+    distance = simde_mm256_add_pd(distance, simde_mm256_set1_pd(1e-9));
 
-    const simde__m256d dx = simde_mm256_sub_pd(node_pos_x, x);
-    const simde__m256d dy = simde_mm256_sub_pd(node_pos_y, y);
-    const simde__m256d dz = simde_mm256_sub_pd(node_pos_z, z);
+    simde__m256d inv_dist = simde_mm256_div_pd(simde_mm256_set1_pd(1.0), distance);
 
-    // Calculate squared distance
-    simde__m256d r_sq_geom = simde_mm256_mul_pd(dx, dx);
-    r_sq_geom = simde_mm256_fmadd_pd(dy, dy, r_sq_geom);
-    r_sq_geom = simde_mm256_fmadd_pd(dz, dz, r_sq_geom);
+    // dx is the vector from node to particle (particle - node).
+    simde__m256d dx = simde_mm256_sub_pd(x, simde_mm256_set1_pd(node_x));
+    simde__m256d dy = simde_mm256_sub_pd(y, simde_mm256_set1_pd(node_y));
+    simde__m256d dz = simde_mm256_sub_pd(z, simde_mm256_set1_pd(node_z));
 
-    const simde__m256d r_sq_force = simde_mm256_add_pd(r_sq_geom, eps);
-    const simde__m256d inv_r_force_sq = simde_mm256_div_pd(one, r_sq_force);
-    const simde__m256d inv_r_force = simde_mm256_sqrt_pd(inv_r_force_sq);
-    const simde__m256d inv_r_force_cubed = simde_mm256_mul_pd(inv_r_force, inv_r_force_sq);
+    //Gravitational Force Calculation
+    simde__m256d inv_dist_sq = simde_mm256_mul_pd(inv_dist, inv_dist);
+    simde__m256d inv_dist_cubed = simde_mm256_mul_pd(inv_dist_sq, inv_dist);
+    simde__m256d G_M_m = simde_mm256_mul_pd(m, simde_mm256_set1_pd(G * node_mass));
+    simde__m256d scalar_factor = simde_mm256_mul_pd(G_M_m, inv_dist_cubed);
 
-    // Calculate the common force factor
-    const simde__m256d common_force_factor = simde_mm256_mul_pd(G_node_mass_vec,
-                                                                simde_mm256_mul_pd(particle_masses, inv_r_force_cubed));
+    // Cartesian force components: F_cartesian = S * (-dx, -dy, -dz)
+    simde__m256d Fx = simde_mm256_mul_pd(scalar_factor, simde_mm256_sub_pd(simde_mm256_setzero_pd(), dx));
+    simde__m256d Fy = simde_mm256_mul_pd(scalar_factor, simde_mm256_sub_pd(simde_mm256_setzero_pd(), dy));
+    simde__m256d Fz = simde_mm256_mul_pd(scalar_factor, simde_mm256_sub_pd(simde_mm256_setzero_pd(), dz));
+    
+    // --- This part correctly calculates the particle's spherical coordinates ---
+    simde__m256d r1 = simde_mm256_sqrt_pd(
+            simde_mm256_fmadd_pd(z, z,
+                simde_mm256_fmadd_pd(y, y,
+                    simde_mm256_mul_pd(x, x))));
 
-    const simde__m256d force_x_cart = simde_mm256_mul_pd(common_force_factor, dx);
-    const simde__m256d force_y_cart = simde_mm256_mul_pd(common_force_factor, dy);
-    const simde__m256d force_z_cart = simde_mm256_mul_pd(common_force_factor, dz);
+    simde__m256d phi1 = simde_mm256_atan2_pd(y, x);
+    simde__m256d theta1 = simde_mm256_acos_pd(simde_mm256_div_pd(z, r1));
 
-    // Spherical Coordinate Transformation 
-    const simde__m256d r_xy_sq_angle = simde_mm256_fmadd_pd(y, y, simde_mm256_fmadd_pd(x, x, eps));
-    const simde__m256d r1_sq_angle = simde_mm256_fmadd_pd(z, z, r_xy_sq_angle);
+    simde__m256d sin_t1 = simde_mm256_sin_pd(theta1);
+    simde__m256d cos_t1 = simde_mm256_cos_pd(theta1);
+    simde__m256d sin_p1 = simde_mm256_sin_pd(phi1);
+    simde__m256d cos_p1 = simde_mm256_cos_pd(phi1);
 
-    const simde__m256d r_xy_angle = simde_mm256_sqrt_pd(r_xy_sq_angle);
-    const simde__m256d r1_angle = simde_mm256_sqrt_pd(r1_sq_angle);
+    // Cartesian to Spherical Force Transformation
+    // F_r     =  Fx*sin(t)cos(p) + Fy*sin(t)sin(p) + Fz*cos(t)
+    // F_theta =  Fx*cos(t)cos(p) + Fy*cos(t)sin(p) - Fz*sin(t)
+    // F_phi   = -Fx*sin(p) + Fy*cos(p)
 
-    const simde__m256d inv_r_xy_angle = simde_mm256_div_pd(one, r_xy_angle);
-    const simde__m256d inv_r1_angle = simde_mm256_div_pd(one, r1_angle);
+    simde__m256d Fx_cp_plus_Fy_sp = simde_mm256_add_pd(simde_mm256_mul_pd(Fx, cos_p1), simde_mm256_mul_pd(Fy, sin_p1));
 
-    // Calculate trigonometric components
-    const simde__m256d cos_phi = simde_mm256_mul_pd(x, inv_r_xy_angle);
-    const simde__m256d sin_phi = simde_mm256_mul_pd(y, inv_r_xy_angle);
-    const simde__m256d cos_theta = simde_mm256_mul_pd(z, inv_r1_angle);
-    const simde__m256d sin_theta = simde_mm256_mul_pd(r_xy_angle, inv_r1_angle);
+    simde__m256d Fr = simde_mm256_add_pd(simde_mm256_mul_pd(Fx_cp_plus_Fy_sp, sin_t1), simde_mm256_mul_pd(Fz, cos_t1));
+    simde__m256d Ftheta = simde_mm256_add_pd(simde_mm256_mul_pd(Fx_cp_plus_Fy_sp, cos_t1), simde_mm256_mul_pd(Fz, simde_mm256_sub_pd(simde_mm256_setzero_pd(), sin_t1)));
+    simde__m256d Fphi = simde_mm256_add_pd(simde_mm256_mul_pd(simde_mm256_sub_pd(simde_mm256_setzero_pd(), Fx), sin_p1), simde_mm256_mul_pd(Fy, cos_p1));
 
-    // Project Cartesian forces to Polar components using FMA
-    const simde__m256d Fxy_proj = simde_mm256_fmadd_pd(force_y_cart, sin_phi,
-                                                      simde_mm256_mul_pd(force_x_cart, cos_phi));
+    // Add polar forces to the respective accumulators
+    simde__m256d f_r_new = simde_mm256_add_pd(*f_x, Fr);
+    simde__m256d f_phi_new = simde_mm256_add_pd(*f_y, Fphi);
+    simde__m256d f_theta_new = simde_mm256_add_pd(*f_z, Ftheta);
 
-    const simde__m256d force_r = simde_mm256_fmadd_pd(Fxy_proj, sin_theta,
-                                                     simde_mm256_mul_pd(force_z_cart, cos_theta));
-
-    const simde__m256d force_phi = simde_mm256_fnmadd_pd(force_x_cart, sin_phi,
-                                                        simde_mm256_mul_pd(force_y_cart, cos_phi));
-
-    const simde__m256d force_theta = simde_mm256_fnmadd_pd(force_z_cart, sin_theta,
-                                                           simde_mm256_mul_pd(Fxy_proj, cos_theta));
-
-    // Accumulate Forces 
-    *f_r_accum = simde_mm256_blendv_pd(*f_r_accum, simde_mm256_add_pd(*f_r_accum, force_r), mask);
-    *f_phi_accum = simde_mm256_blendv_pd(*f_phi_accum, simde_mm256_add_pd(*f_phi_accum, force_phi), mask);
-    *f_theta_accum = simde_mm256_blendv_pd(*f_theta_accum, simde_mm256_add_pd(*f_theta_accum, force_theta), mask);
+    // Update forces for active lanes 
+    *f_x = simde_mm256_blendv_pd(*f_x, f_r_new, mask);
+    *f_y = simde_mm256_blendv_pd(*f_y, f_phi_new, mask);
+    *f_z = simde_mm256_blendv_pd(*f_z, f_theta_new, mask);
 }
 
-void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z, simde__m256d m, simde__m256d mask, simde__m256d *f_x, simde__m256d *f_y, simde__m256d *f_z){
+
+static void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z, simde__m256d m, simde__m256d mask, simde__m256d *f_x, simde__m256d *f_y, simde__m256d *f_z){
 
     if (!node) return;
     #if DEBUG
@@ -254,7 +249,7 @@ void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z, si
 }
 
 
-void traverse_packed(PolarNode *node, int start_body_idx, double *x_array, double *y_array, double *z_array, double *m_array, double *f_x, double *f_y, double *f_z){
+static void traverse_packed(PolarNode *node, int start_body_idx, double *x_array, double *y_array, double *z_array, double *m_array, double *f_x, double *f_y, double *f_z){
     if (!node) return;
 
     simde__m256d x = simde_mm256_loadu_pd(&x_array[start_body_idx]);

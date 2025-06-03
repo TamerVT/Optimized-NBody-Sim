@@ -142,7 +142,7 @@ void polar_force_simde(PolarNode *n, double xcomp, double ycomp, double zcomp, d
     double size = n->r_max - n->r_min;
     double dist = distance_simde(xcomp, ycomp, zcomp, n->com_xcomp, n->com_ycomp, n->com_zcomp);
 
-    if (size/dist < THETA || (n->child[0] == NULL
+    if (size/dist < THETA*dist || (n->child[0] == NULL
                               && n->child[1] == NULL       /* cell is far enough   */
                               && n->child[2] == NULL
                               && n->child[3] == NULL

@@ -19,6 +19,7 @@ set(SOURCES
     main.cpp
     bh.c
     bh_blocked_traversal.c
+    bh_blocked_trig_simple.c
     bh_simde.c
     flop_counter.c
     argparse/argparse.c

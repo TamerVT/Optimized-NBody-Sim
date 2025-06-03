@@ -15,6 +15,7 @@ extern "C" {
     #include "body.h"
     #include "bh.h"
     #include "bh_blocked_traversal.h"
+    #include "bh_blocked_trig_simple.h"
     #include "bh_simde.h"
     #include "flop_counter.h"
     #include "brute_wrapper.h"
@@ -33,6 +34,7 @@ BarnesHutFunc functions[] = {
     &calculate_forces,
     &calculate_forces_simde,
     &calculate_forces_blocked_traversal,
+    &calculate_forces_blocked_trig_simple,
     &brute_wrapper
 
 };
@@ -44,6 +46,7 @@ const char *names[] = {
     "calculate_forces",
     "calculate_forces_simde",
     "blocked_traversal",
+    "blocked_trig_simple",
     "exact_brute"
 };
 
