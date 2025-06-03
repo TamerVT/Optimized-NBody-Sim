@@ -28,11 +28,6 @@ variables:
 
 .test_template: &test_template
   stage: test
-  parallel:
-    matrix:
-      - IMPLEMENTATION:
-          - blocked_traversal
-          - exact_brute
   script:
     - cd BH/build_${ARCH}_${COMPILER}
     - |
@@ -93,20 +88,6 @@ build_avx_gcc:
     ARCH: avx
     COMPILER: gcc
 
-test_avx_gcc:
-  <<: *job_template
-  <<: *test_template
-  tags:
-    - avx
-  dependencies:
-    - build_avx_gcc
-  needs:
-    - job: build_avx_gcc
-      artifacts: true
-  variables:
-    ARCH: avx
-    COMPILER: gcc
-
 build_avx_clang:
   <<: *job_template
   <<: *build_template
@@ -118,19 +99,27 @@ build_avx_clang:
     ARCH: avx
     COMPILER: clang
 
-test_avx_clang:
+test_avx:
   <<: *job_template
   <<: *test_template
   tags:
     - avx
   dependencies:
     - build_avx_clang
+    - build_avx_gcc
   needs:
     - job: build_avx_clang
       artifacts: true
+    - job: build_avx_gcc
+      artifacts: true
+  parallel:
+    matrix:
+      - COMPILER: [gcc, clang]
+        IMPLEMENTATION:
+          - blocked_traversal
+          - exact_brute
   variables:
     ARCH: avx
-    COMPILER: clang
 
 # NEON Jobs
 build_neon_gcc:
@@ -164,30 +153,19 @@ test_neon:
   dependencies:
     - build_neon_gcc
     - build_neon_clang
-  parallel:
-    matrix:
-      - COMPILER: [gcc, clang]
   needs:
     - job: build_neon_gcc
       artifacts: true
     - job: build_neon_clang
       artifacts: true
+  parallel:
+    matrix:
+      - COMPILER: [gcc, clang]
+        IMPLEMENTATION:
+          - blocked_traversal
+          - exact_brute
   variables:
     ARCH: neon
-
-# test_neon_clang:
-#   <<: *job_template
-#   <<: *test_template
-#   tags:
-#     - neon
-#   dependencies:
-#     - build_neon_clang
-#   needs:
-#     - job: build_neon_clang
-#       artifacts: true
-#   variables:
-#     ARCH: neon
-#     COMPILER: clang
 
 # simulate on neon clang
 simulation_neon_clang:
