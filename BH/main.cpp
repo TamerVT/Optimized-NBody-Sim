@@ -16,6 +16,7 @@ extern "C" {
     #include "bh.h"
     #include "bh_blocked_traversal.h"
     #include "bh_blocked_trig_simple.h"
+    #include "bh_blocked_trig_arena.h"
     #include "bh_simde.h"
     #include "flop_counter.h"
     #include "brute_wrapper.h"
@@ -32,6 +33,7 @@ BarnesHutFunc functions[] = {
     &calculate_forces,
     &calculate_forces_blocked_traversal,
     &calculate_forces_blocked_trig_simple,
+    &calculate_forces_blocked_trig_arena,
     &brute_wrapper
 
 };
@@ -43,6 +45,7 @@ const char *names[] = {
     "base",
     "blocked_traversal",
     "blocked_trig_simple",
+    "blocked_trig_arena",
     "exact_brute"
 };
 
@@ -320,7 +323,7 @@ Body_cartesian* read_bodies_from_file(const char *filename, int n_bodies) {
             &m, &x, &y, &z, &vx, &vy, &vz
         );
 
-        if (got != 4) {
+        if (got != 7) {
             std::fprintf(stderr,
                 "Error: malformed body line at %d (got %d of 7 fields):\n"
                 "  \"%s\"\n",

@@ -1,5 +1,5 @@
 #include "bh.h"
-#include "bh_blocked_traversal.h"
+#include "bh_blocked_trig_simple.h"
 #include "body.h"
 #include <stdlib.h>
 #include <math.h>
