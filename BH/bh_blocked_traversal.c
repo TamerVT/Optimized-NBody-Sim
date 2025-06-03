@@ -35,7 +35,7 @@ bool is_leaf(PolarNode *node) {
 }
 
 // linearize tree by traversing with DFS
-int linearize_tree(PolarNode *node, double *x_array, double *y_array, double *z_array, double *m_array) {
+int linearize_tree(PolarNode *node, double *x_array, double *y_array, double *z_array, double *m_array, int *index_array) {
     if (!node) return 0;
 
     if (is_leaf(node)){
@@ -47,13 +47,14 @@ int linearize_tree(PolarNode *node, double *x_array, double *y_array, double *z_
         *y_array = node->com_ycomp;
         *z_array = node->com_zcomp;
         *m_array = node->mass;
+        *index_array = node->body_index;
         return 1;
     }
     // internal node
     int count = 0;
     for (int i = 0; i < 8; ++i) {
         if (node->child[i]) {
-            count += linearize_tree(node->child[i], x_array + count, y_array + count, z_array + count, m_array + count);
+            count += linearize_tree(node->child[i], x_array + count, y_array + count, z_array + count, m_array + count, index_array + count);
         }
     }
     return count;
@@ -285,7 +286,7 @@ void calculate_forces_blocked_traversal(const Body_cartesian *bodies, int n_bodi
         #ifdef DEBUG
             // printf("Inserting body %d, x:%f, y:%f, z:%f\n", i, bodies[i].x, bodies[i].y, bodies[i].z);
         #endif
-        polar_insert(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m);
+        polar_insert(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m, i);
     }
 
     // linearize the tree
@@ -293,21 +294,54 @@ void calculate_forces_blocked_traversal(const Body_cartesian *bodies, int n_bodi
     double *y_array = malloc(sizeof(double) * n_bodies);
     double *z_array = malloc(sizeof(double) * n_bodies);
     double *m_array = malloc(sizeof(double) * n_bodies);
+    int *index_array = malloc(sizeof(int) * n_bodies);
 
-    int count = linearize_tree(root, x_array, y_array, z_array, m_array);
+    int count = linearize_tree(root, x_array, y_array, z_array, m_array, index_array);
 
     #if DEBUG
     printf("count: %d\n", count);
     // print the linearized arrays
     for (int i = 0; i < count; ++i) {
-        printf("Body %d: (%f, %f, %f), mass %f\n", i, x_array[i], y_array[i], z_array[i], m_array[i]);
+        printf("Body %d: (%f, %f, %f), mass %f, original index %d\n", i, x_array[i], y_array[i], z_array[i], m_array[i], index_array[i]);
     }
     #endif
 
+    // Temporary arrays for force calculation
+    double *temp_fr = malloc(sizeof(double) * n_bodies);
+    double *temp_fphi = malloc(sizeof(double) * n_bodies);
+    double *temp_ftheta = malloc(sizeof(double) * n_bodies);
+
     // calculate forces using the tree
     for (int i = 0; i < count; i+=BLOCK_SIZE) {
-        traverse_packed(root, i, x_array, y_array, z_array, m_array, fr, fphi, ftheta);
+        traverse_packed(root, i, x_array, y_array, z_array, m_array, temp_fr, temp_fphi, temp_ftheta);
     }
 
-    free_tree(root); // Free the tree after use
+    #if DEBUG
+    // print the temp arrays
+    for (int i = 0; i < count; i++) {
+        printf("Body %d: (%f, %f, %f), mass %f, original index %d\n", i, x_array[i], y_array[i], z_array[i], m_array[i], index_array[i]);
+        printf("temp_fr: %f, temp_fphi: %f, temp_ftheta: %f\n", temp_fr[i], temp_fphi[i], temp_ftheta[i]);
+        printf("fr: %f, fphi: %f, ftheta: %f\n", fr[i], fphi[i], ftheta[i]);
+    }
+    #endif
+
+    // Reorder forces back to original input order
+    for (int i = 0; i < count; i++) {
+        fr[index_array[i]] = temp_fr[i];
+        fphi[index_array[i]] = temp_fphi[i];
+        ftheta[index_array[i]] = temp_ftheta[i];
+    }
+
+    // Free all allocated memory
+    free(x_array);
+    free(y_array);
+    free(z_array);
+    free(m_array);
+    free(index_array);
+    free(temp_fr);
+    free(temp_fphi);
+    free(temp_ftheta);
+    free_tree(root);
 }
+
+

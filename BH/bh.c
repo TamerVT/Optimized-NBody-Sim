@@ -102,7 +102,7 @@ PolarNode *new_pnode(void)
     return (PolarNode *)calloc(1, sizeof(PolarNode));
 }
 
-void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, double m)
+void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, double m, int body_idx)
 {
     FLOP(0);
     if (root->mass == 0.0) {                       /* empty cell → store body      */
@@ -110,6 +110,7 @@ void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, dou
         root->com_xcomp = xcomp;
         root->com_ycomp = ycomp;
         root->com_zcomp = zcomp;
+        root->body_index = body_idx;
         return;
     }
 
@@ -121,6 +122,8 @@ void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, dou
         && root->child[5] == NULL
         && root->child[6] == NULL
         && root->child[7] == NULL) {                  /* first subdivision            */
+        int old_body_index = root->body_index;
+        root->body_index = -1;
         int oldq = quadrant_polar(root, root->com_xcomp, root->com_ycomp, root->com_zcomp);
         double rmin, rmax, tmin, tmax, pmin, pmax;
         quad_polar_bbox(root, oldq, &rmin, &rmax, &tmin, &tmax, &pmin, &pmax);
@@ -130,7 +133,7 @@ void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, dou
         c->p_min = pmin; c->p_max = pmax;
         root->child[oldq] = c;
 
-        polar_insert(c, root->com_xcomp, root->com_ycomp, root->com_zcomp, root->mass);
+        polar_insert(c, root->com_xcomp, root->com_ycomp, root->com_zcomp, root->mass, old_body_index);
     }
 
     int q = quadrant_polar(root, xcomp, ycomp, zcomp);
@@ -143,13 +146,14 @@ void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, dou
         c->p_min = pmin; c->p_max = pmax;
         root->child[q] = c;
     }
-    polar_insert(root->child[q], xcomp, ycomp, zcomp, m);
+    polar_insert(root->child[q], xcomp, ycomp, zcomp, m, body_idx);
 
     double M = root->mass + m;
     root->com_xcomp = (root->com_xcomp*root->mass + xcomp*m) / M;
     root->com_ycomp = (root->com_ycomp*root->mass + ycomp*m) / M;
     root->com_zcomp = (root->com_zcomp*root->mass + zcomp*m) / M;
     root->mass = M;
+    root->body_index = body_idx;
 }
 
 void polar_force(PolarNode *n, double xcomp, double ycomp, double zcomp, double m,
@@ -318,7 +322,7 @@ void calculate_forces(const Body_cartesian *bodies, int n_bodies, double *fr, do
     root->p_min = 0.0; root->p_max = PI;
 
     for (int i = 0; i < n_bodies; ++i) {
-        polar_insert(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m);
+        polar_insert(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m, i);
     }
 
     // calculate forces using the tree
