@@ -144,20 +144,6 @@ build_neon_gcc:
     ARCH: neon
     COMPILER: gcc
 
-test_neon_gcc:
-  <<: *job_template
-  <<: *test_template
-  tags:
-    - neon
-  dependencies:
-    - build_neon_gcc
-  needs:
-    - job: build_neon_gcc
-      artifacts: true
-  variables:
-    ARCH: neon
-    COMPILER: gcc
-
 # clang-14 doesn't work, 16+ does
 build_neon_clang:
   <<: *job_template
@@ -170,19 +156,38 @@ build_neon_clang:
     ARCH: neon
     COMPILER: clang
 
-test_neon_clang:
+test_neon:
   <<: *job_template
   <<: *test_template
   tags:
     - neon
   dependencies:
+    - build_neon_gcc
     - build_neon_clang
+  parallel:
+    matrix:
+      - COMPILER: [gcc, clang]
   needs:
+    - job: build_neon_gcc
+      artifacts: true
     - job: build_neon_clang
       artifacts: true
   variables:
     ARCH: neon
-    COMPILER: clang
+
+# test_neon_clang:
+#   <<: *job_template
+#   <<: *test_template
+#   tags:
+#     - neon
+#   dependencies:
+#     - build_neon_clang
+#   needs:
+#     - job: build_neon_clang
+#       artifacts: true
+#   variables:
+#     ARCH: neon
+#     COMPILER: clang
 
 # simulate on neon clang
 simulation_neon_clang:
