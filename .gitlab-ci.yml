@@ -62,12 +62,12 @@ variables:
         taskset -c ${CPU_CORE} python3 ../../scripts/cli_benchmark.py ./${BINARY} \
           --implementations default blocked_traversal \
           --bodies 1000 5000 10000 25000 50000 \
-          --iterations 2 | tee benchmark_results.txt
+          --iterations 2 --no-sudo | tee benchmark_results.txt
       else
         python3 ../../scripts/cli_benchmark.py ./${BINARY} \
           --implementations default blocked_traversal \
           --bodies 1000 5000 10000 25000 50000 \
-          --iterations 2 | tee benchmark_results.txt
+          --iterations 2 --no-sudo | tee benchmark_results.txt
       fi
   artifacts:
     when: always
