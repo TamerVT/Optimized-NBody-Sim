@@ -2,6 +2,7 @@ stages:
   - build
   - test
   - simulation
+  - benchmark
 
 variables:
   CMAKE_BUILD_TYPE: Release
@@ -40,12 +41,41 @@ variables:
     - cd BH/build_${ARCH}_${COMPILER}
     - |
       if [[ " ${CI_RUNNER_TAGS[*]} " =~ " neon " ]]; then
-        taskset -c ${CPU_CORE} ./${BINARY} --random -n ${NUM_BODIES} -i calculate_forces
-        taskset -c ${CPU_CORE} ./${BINARY}_flop --random -n ${NUM_BODIES} -i calculate_forces
+        taskset -c ${CPU_CORE} ./${BINARY} --random -n ${NUM_BODIES} -i base
+        taskset -c ${CPU_CORE} ./${BINARY}_flop --random -n ${NUM_BODIES} -i base
       else
-        ./${BINARY} --random -n ${NUM_BODIES} -i calculate_forces
-        ./${BINARY}_flop --random -n ${NUM_BODIES} -i calculate_forces
+        ./${BINARY} --random -n ${NUM_BODIES} -i base
+        ./${BINARY}_flop --random -n ${NUM_BODIES} -i base
       fi
+
+.benchmark_template: &benchmark_template
+  stage: benchmark
+  when: manual
+  allow_failure: true
+  before_script:
+    - python3 --version || (echo "Python3 not available" && exit 1)
+  script:
+    - cd BH/build_${ARCH}_${COMPILER}
+    - |
+      # Run comprehensive benchmarks
+      if [[ " ${CI_RUNNER_TAGS[*]} " =~ " neon " ]]; then
+        # Use taskset for NEON
+        taskset -c ${CPU_CORE} python3 ../../scripts/benchmark.py ./${BINARY} \
+          --implementations default blocked_traversal \
+          --bodies 1000 5000 10000 25000 50000 \
+          --iterations 2
+      else
+        # Regular execution for AVX
+        python3 ./../scripts/benchmark.py ./${BINARY} \
+          --implementations default blocked_traversal \
+          --bodies 1000 5000 10000 25000 50000 \
+          --iterations 2
+      fi > benchmark_results.txt 2>&1
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - BH/build_${ARCH}_${COMPILER}/benchmark_results.txt
 
 # AVX Jobs
 build_avx_gcc:
@@ -154,6 +184,20 @@ test_neon_clang:
 simulation_neon_clang:
   <<: *job_template
   <<: *simulation_template
+  tags:
+    - neon
+  dependencies:
+    - build_neon_clang
+  needs:
+    - job: build_neon_clang
+      artifacts: true
+  variables:
+    ARCH: neon
+    COMPILER: clang
+
+benchmark_neon_clang:
+  <<: *job_template
+  <<: *benchmark_template
   tags:
     - neon
   dependencies:

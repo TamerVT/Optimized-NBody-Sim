@@ -46,6 +46,11 @@ endif()
 set(BASE_COMPILE_FLAGS -Wall -Wextra)
 set(BASE_LINK_FLAGS)
 
+if(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    # kperf uses variable length arrays (VLAs) which are not standard C++
+    list(APPEND BASE_COMPILE_FLAGS -Wno-vla-cxx-extension)
+endif()
+
 # =============================================================================
 # OPTIMIZATION LEVEL FLAGS
 # =============================================================================
