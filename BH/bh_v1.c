@@ -16,7 +16,7 @@
   #warning SSE2/NEON support is not available. Code will not compile.
 #endif
 
-#define DEBUG 0
+#define DEBUG 0 
 #define THETA2 0.25
 
 
@@ -40,17 +40,17 @@ static int linearize_tree(PolarNode *node, double *x_array, double *y_array, dou
     if (!node) return 0;
 
     if (is_leaf(node)){
-        #if DEBUG
+#if DEBUG
         printf("Leaf node found at (%f, %f, %f), mass %f\n", node->com_xcomp, node->com_ycomp, node->com_zcomp, node->mass);
-        #endif
+#endif
 
-        *x_array = node->com_xcomp;
-        *y_array = node->com_ycomp;
-        *z_array = node->com_zcomp;
-        *m_array = node->mass;
-        *index_array = node->body_index;
-        return 1;
-    }
+            *x_array = node->com_xcomp;
+            *y_array = node->com_ycomp;
+            *z_array = node->com_zcomp;
+            *m_array = node->mass;
+            *index_array = node->body_index;
+            return 1;
+            }
     // internal node
     int count = 0;
     for (int i = 0; i < 8; ++i) {
@@ -116,9 +116,9 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
     // Add softening to prevent division by zero for close particles.
     distance = simde_mm256_add_pd(distance, simde_mm256_set1_pd(1e-18));
     distance = simde_mm256_sqrt_pd(distance);
-
+    
     simde__m256d inv_dist = simde_mm256_div_pd(simde_mm256_set1_pd(1.0), distance);
-
+    
     // dx is the vector from node to particle (particle - node).
     simde__m256d dx = simde_mm256_sub_pd(x, simde_mm256_set1_pd(node_x));
     simde__m256d dy = simde_mm256_sub_pd(y, simde_mm256_set1_pd(node_y));
@@ -139,7 +139,7 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
     // Soften r1 for acos and division, use r1_sq to preserve sign before sqrt for atan2
     simde__m256d r1 = simde_mm256_sqrt_pd(simde_mm256_add_pd(r1_sq, simde_mm256_set1_pd(1e-20))); 
 
-    simde__m256d phi1 = simde_mm256_atan2_pd(y, x);
+    simde__m256d phi1 = simde_mm256_atan2_pd(y, x); 
     
     simde__m256d z_div_r1 = simde_mm256_div_pd(z, r1);
     z_div_r1 = simde_mm256_max_pd(simde_mm256_set1_pd(-1.0), simde_mm256_min_pd(simde_mm256_set1_pd(1.0), z_div_r1));
@@ -175,82 +175,64 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
 
 static void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z, simde__m256d m, simde__m256d mask, simde__m256d *f_x, simde__m256d *f_y, simde__m256d *f_z){
 
-    if (!node) return;
-    #if DEBUG
+    if (!node || simde_mm256_movemask_pd(mask) == 0x0) { // No node or no active particles
+        return;
+    }
+#if DEBUG
     printf("---------------------------\n");
-    #endif
+#endif
 
     simde__m256d distance2 = distance2_packed(node, x, y, z);
 
-    simde__m256d size2 = simde_mm256_set1_pd(node_size(node)*node_size(node));
-
-
-    simde__m256d theta2 = simde_mm256_set1_pd(THETA2);
-    FLOP(4);
-    theta2 = simde_mm256_mul_pd(theta2, distance2);
+    double current_node_size = node_size(node);
+    simde__m256d size2 = simde_mm256_set1_pd(current_node_size * current_node_size);
 
     FLOP(4);
-    simde__m256d condition = simde_mm256_cmp_pd(size2, theta2, SIMDE_CMP_LT_OQ);
+    simde__m256d mac_threshold = simde_mm256_mul_pd(simde_mm256_set1_pd(THETA2), distance2);
+    simde__m256d mac_satisfied_mask = simde_mm256_cmp_pd(size2, mac_threshold, SIMDE_CMP_LT_OQ);
 
-    int condition_mask = simde_mm256_movemask_pd(condition);
-
-    #if DEBUG
+#if DEBUG
     printf("Node: (%f, %f, %f), mass %f\n", node->com_xcomp, node->com_ycomp, node->com_zcomp, node->mass);
     print_m256d("size", size);
     print_m256d("theta", theta);
     print_m256d("condition", condition);
     printf("simde_mm256_movemask_pd(condition): 0x%x\n", condition_mask);
     print_m256d("mask", mask);
-    #endif
+#endif
 
-    // OR given mask and condition mask
-    condition = simde_mm256_or_pd(mask, condition);
-    #if DEBUG
-    print_m256d("condition", condition);
-    #endif
-
-    // no need to traverse further
-    if (condition_mask == 0xF || is_leaf(node)) {
-        #if DEBUG
-        printf("not traversing further\n");
-        print_m256d("f_x", *f_x);
-        #endif
-        polar_force_packed(node, x, y, z, m, condition, f_x, f_y, f_z);
-        #if DEBUG
-        print_m256d("after: f_x", *f_x);
-        #endif
-        return;
+    simde__m256d interact_with_this_node_mask;
+    if (is_leaf(node)) {
+        // If it's a leaf, all active particles interact with it, regardless of MAC
+        interact_with_this_node_mask = mask;
+    } else {
+        // If internal node, interact only if MAC is satisfied for active particles
+        interact_with_this_node_mask = simde_mm256_and_pd(mask, mac_satisfied_mask);
     }
-    // all points need to recurse further down, no need for polar_force_packed now
-    if (condition_mask == 0) {
-        #if DEBUG
-        printf("recurse for all\n");
-        #endif
-        for (int i = 0; i < 8; ++i) {
-            if (node->child[i]) {
-                recurse(node->child[i], x, y, z, m, condition, f_x, f_y, f_z);
+
+    if (simde_mm256_movemask_pd(interact_with_this_node_mask) != 0x0) {
+#if DEBUG
+        printf("Interacting with current node.\n");
+        print_m256d("interact_with_this_node_mask", interact_with_this_node_mask);
+#endif
+        polar_force_packed(node, x, y, z, m, interact_with_this_node_mask, f_x, f_y, f_z);
+    }
+    // Determine which particles need to recurse further
+    if (!is_leaf(node)) {
+        // Recurse if particle is active AND MAC was NOT satisfied
+        // mask AND (NOT mac_satisfied_mask)
+        simde__m256d recurse_to_children_mask = simde_mm256_andnot_pd(mac_satisfied_mask, mask);
+        if (simde_mm256_movemask_pd(recurse_to_children_mask) != 0x0) {
+#if DEBUG
+            printf("Recursing to children.\n");
+            print_m256d("recurse_to_children_mask", recurse_to_children_mask);
+#endif
+            for (int i = 0; i < 8; ++i) {
+                if (node->child[i]) {
+                    recurse(node->child[i], x, y, z, m, recurse_to_children_mask, f_x, f_y, f_z);
+                }
             }
         }
-        return;
     }
-
-    // some points should recurse, some end here
-    // WORST CASE as we lose SIMD utilization
-    #if DEBUG
-    printf("recurse for some\n");
-    print_m256d("f_x", *f_x);
-    #endif
-    polar_force_packed(node, x, y, z, m, condition, f_x, f_y, f_z);
-    #if DEBUG
-    print_m256d("after: f_x", *f_x);
-    #endif
-    for (int i = 0; i < 8; ++i) {
-        if (node->child[i]) {
-            recurse(node->child[i], x, y, z, m, condition, f_x, f_y, f_z);
-        }
-    }
-    return;
-
 }
 
 
@@ -288,7 +270,7 @@ static void traverse_packed(PolarNode *node, int start_body_idx, int n_total_par
 void calculate_forces_v1(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
     PolarNode *root = new_pnode();
     FLOP(2);
-    root->r_min = 0.0; root->r_max = sqrt(3.0);
+    root->r_min = 0.0; root->r_max = sqrt(3.0); 
     root->t_min = 0.0; root->t_max = 2*PI;
     root->p_min = 0.0; root->p_max = PI;
 
@@ -305,17 +287,17 @@ void calculate_forces_v1(const Body_cartesian *bodies, int n_bodies, double *fr,
     double *y_array = malloc(sizeof(double) * n_bodies);
     double *z_array = malloc(sizeof(double) * n_bodies);
     double *m_array = malloc(sizeof(double) * n_bodies);
-    int *index_array = malloc(sizeof(int) * n_bodies);
+    int *index_array = malloc(sizeof(int) * n_bodies); 
 
     int count = linearize_tree(root, x_array, y_array, z_array, m_array, index_array);
 
-    #if DEBUG
+#if DEBUG
     printf("count: %d\n", count);
     // print the linearized arrays
     for (int i = 0; i < count; ++i) {
         printf("Body %d: (%f, %f, %f), mass %f, original index %d\n", i, x_array[i], y_array[i], z_array[i], m_array[i], index_array[i]);
     }
-    #endif
+#endif
 
     // Temporary arrays for force calculation
     double *temp_fr = malloc(sizeof(double) * n_bodies);
@@ -344,13 +326,13 @@ void calculate_forces_v1(const Body_cartesian *bodies, int n_bodies, double *fr,
     }
 
 
-    #if DEBUG
+#if DEBUG 
     printf("Final forces (first 10, original order):\n");
     for (int i = 0; i < 10 && i < n_bodies; i++) {
         printf("Body %d: fr: %.10e, fphi: %.10e, ftheta: %.10e\n", i, fr[i], fphi[i], ftheta[i]);
 
     }
-    #endif
+#endif
 
     free(x_array);
     free(y_array);
