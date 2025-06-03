@@ -254,7 +254,7 @@ static void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256
 }
 
 
-static void traverse_packed(PolarNode *node, int start_body_idx, double *x_array, double *y_array, double *z_array, double *m_array, double *f_x, double *f_y, double *f_z){
+static void traverse_packed(PolarNode *node, int start_body_idx, int n_total_particles_linearized, double *x_array, double *y_array, double *z_array, double *m_array, double *f_x, double *f_y, double *f_z){
     if (!node) return;
 
     simde__m256d x = simde_mm256_loadu_pd(&x_array[start_body_idx]);
@@ -266,10 +266,22 @@ static void traverse_packed(PolarNode *node, int start_body_idx, double *x_array
     simde__m256d f_y_vec = simde_mm256_loadu_pd(&f_y[start_body_idx]);
     simde__m256d f_z_vec = simde_mm256_loadu_pd(&f_z[start_body_idx]);
 
-    simde__m256d empty_mask = simde_mm256_setzero_pd();
+    // Create initial_active_mask: marks which lanes in the current block correspond to actual particles
+    uint64_t mask_elements_int[BLOCK_SIZE];
+    int particles_in_this_block = n_total_particles_linearized - start_body_idx;
+    for(int k=0; k < BLOCK_SIZE; ++k) {
+        // Ensure we don't go past n_total_particles_linearized for the mask,
+        // and also don't try to process more than BLOCK_SIZE lanes.
+        mask_elements_int[k] = (k < particles_in_this_block && k < BLOCK_SIZE) ? UINT64_MAX : 0;
+    }
+    simde__m256d initial_active_mask = simde_mm256_castsi256_pd(simde_mm256_loadu_si256((simde__m256i*)mask_elements_int));
 
-    recurse(node, x, y, z, m, empty_mask, &f_x_vec, &f_y_vec, &f_z_vec);
+    recurse(node, x, y, z, m, initial_active_mask, &f_x_vec, &f_y_vec, &f_z_vec);
 
+    // Store accumulated forces back to the arrays
+    simde_mm256_storeu_pd(&f_x[start_body_idx], f_x_vec);
+    simde_mm256_storeu_pd(&f_y[start_body_idx], f_y_vec);
+    simde_mm256_storeu_pd(&f_z[start_body_idx], f_z_vec);
 }
 
 
@@ -312,7 +324,9 @@ void calculate_forces_v1(const Body_cartesian *bodies, int n_bodies, double *fr,
 
     // calculate forces using the tree
     for (int i = 0; i < count; i+=BLOCK_SIZE) {
-        traverse_packed(root, i, x_array, y_array, z_array, m_array, temp_fr, temp_fphi, temp_ftheta);
+        traverse_packed(root, i, count, 
+                        x_array, y_array, z_array, m_array, 
+                        temp_fr, temp_fphi, temp_ftheta);
     }
     
 
