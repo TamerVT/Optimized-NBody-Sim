@@ -42,7 +42,7 @@ endif()
 # =============================================================================
 # COMPILER DETECTION AND BASE FLAGS
 # =============================================================================
-set(BASE_COMPILE_FLAGS -Wall -Wextra -Wvla-cxx-extension)
+set(BASE_COMPILE_FLAGS -Wall -Wextra)
 set(BASE_LINK_FLAGS)
 
 if(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")

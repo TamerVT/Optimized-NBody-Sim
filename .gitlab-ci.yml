@@ -60,13 +60,13 @@ variables:
       # Run comprehensive benchmarks
       if [[ " ${CI_RUNNER_TAGS[*]} " =~ " neon " ]]; then
         # Use taskset for NEON
-        taskset -c ${CPU_CORE} python3 benchmark.py ./${BINARY} \
+        taskset -c ${CPU_CORE} python3 ../../scripts/benchmark.py ./${BINARY} \
           --implementations default blocked_traversal \
           --bodies 1000 5000 10000 25000 50000 \
           --iterations 2
       else
         # Regular execution for AVX
-        python3 benchmark.py ./${BINARY} \
+        python3 ./../scripts/benchmark.py ./${BINARY} \
           --implementations default blocked_traversal \
           --bodies 1000 5000 10000 25000 50000 \
           --iterations 2
