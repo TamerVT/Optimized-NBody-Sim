@@ -62,6 +62,14 @@ static PolarNode *new_pnode_arena(Arena *a) {
     return (PolarNode *)arena_alloc(a, sizeof(PolarNode));
 }
 
+static void* aligned_calloc(size_t alignment, size_t size) {
+    void* ptr = aligned_alloc(alignment, size);
+    if (ptr) {
+        memset(ptr, 0, size);
+    }
+    return ptr;
+}
+
 static int quadrant_polar(const PolarNode *n, double xcomp, double ycomp, double zcomp) {
     // only addition and multiplications
     FLOP(18);
@@ -410,15 +418,15 @@ static void traverse_packed(PolarNode *node, int start_body_idx, int n_total_par
         // and also don't try to process more than BLOCK_SIZE lanes.
         mask_elements_int[k] = (k < particles_in_this_block && k < BLOCK_SIZE) ? UINT64_MAX : 0;
     }
-    simde__m256d initial_active_mask = simde_mm256_castsi256_pd(simde_mm256_loadu_si256((simde__m256i*)mask_elements_int));
+    simde__m256d initial_active_mask = simde_mm256_castsi256_pd(simde_mm256_load_si256((simde__m256i*)mask_elements_int));
 
     recurse(node, x, y, z, m, initial_active_mask, &f_x_vec, &f_y_vec, &f_z_vec,
             sin_phi_vec, cos_phi_vec, sin_theta_vec, cos_theta_vec);
 
     // Store accumulated forces back to the arrays
-    simde_mm256_storeu_pd(&f_x[start_body_idx], f_x_vec);
-    simde_mm256_storeu_pd(&f_y[start_body_idx], f_y_vec);
-    simde_mm256_storeu_pd(&f_z[start_body_idx], f_z_vec);
+    simde_mm256_store_pd(&f_x[start_body_idx], f_x_vec);
+    simde_mm256_store_pd(&f_y[start_body_idx], f_y_vec);
+    simde_mm256_store_pd(&f_z[start_body_idx], f_z_vec);
 }
 
 
@@ -445,10 +453,10 @@ void calculate_forces_v4(const Body_cartesian *bodies, int n_bodies, double *fr,
     }
 
     // linearize the tree
-    double *x_array = (double *)malloc(sizeof(double) * n_bodies);
-    double *y_array = (double *)malloc(sizeof(double) * n_bodies);
-    double *z_array = (double *)malloc(sizeof(double) * n_bodies);
-    double *m_array = (double *)malloc(sizeof(double) * n_bodies);
+    double *x_array = (double *)aligned_alloc(32, n_bodies * sizeof(double));
+    double *y_array = (double *)aligned_alloc(32, n_bodies * sizeof(double));
+    double *z_array = (double *)aligned_alloc(32, n_bodies * sizeof(double));
+    double *m_array = (double *)aligned_alloc(32, n_bodies * sizeof(double));
     int *index_array = (int *)malloc(sizeof(int) * n_bodies);
 
     int count = linearize_tree(root, x_array, y_array, z_array, m_array, index_array);
@@ -462,10 +470,10 @@ void calculate_forces_v4(const Body_cartesian *bodies, int n_bodies, double *fr,
     #endif
 
     // Pre-calculate trigonometric factors for each particle
-    double *sin_phi_array = (double *)malloc(sizeof(double) * n_bodies);
-    double *cos_phi_array = (double *)malloc(sizeof(double) * n_bodies);
-    double *sin_theta_array = (double *)malloc(sizeof(double) * n_bodies);
-    double *cos_theta_array = (double *)malloc(sizeof(double) * n_bodies);
+    double *sin_phi_array = (double *)aligned_alloc(32, n_bodies * sizeof(double));
+    double *cos_phi_array = (double *)aligned_alloc(32, n_bodies * sizeof(double));
+    double *sin_theta_array = (double *)aligned_alloc(32, n_bodies * sizeof(double));
+    double *cos_theta_array = (double *)aligned_alloc(32, n_bodies * sizeof(double));
 
     const simde__m256d eps = simde_mm256_set1_pd(1e-9);
     const simde__m256d one = simde_mm256_set1_pd(1.0);
@@ -489,16 +497,16 @@ void calculate_forces_v4(const Body_cartesian *bodies, int n_bodies, double *fr,
         const simde__m256d cos_theta = simde_mm256_mul_pd(z, inv_r1_angle);
         const simde__m256d sin_theta = simde_mm256_mul_pd(r_xy_angle, inv_r1_angle);
 
-        simde_mm256_storeu_pd(&sin_phi_array[i], sin_phi);
-        simde_mm256_storeu_pd(&cos_phi_array[i], cos_phi);
-        simde_mm256_storeu_pd(&sin_theta_array[i], sin_theta);
-        simde_mm256_storeu_pd(&cos_theta_array[i], cos_theta);
+        simde_mm256_store_pd(&sin_phi_array[i], sin_phi);
+        simde_mm256_store_pd(&cos_phi_array[i], cos_phi);
+        simde_mm256_store_pd(&sin_theta_array[i], sin_theta);
+        simde_mm256_store_pd(&cos_theta_array[i], cos_theta);
     }
 
     // Temporary arrays for force calculation
-    double *temp_fr = (double *)calloc(n_bodies, sizeof(double));
-    double *temp_fphi = (double *)calloc(n_bodies, sizeof(double));
-    double *temp_ftheta = (double *)calloc(n_bodies, sizeof(double));
+    double *temp_fr = (double *)aligned_calloc(32, n_bodies * sizeof(double));
+    double *temp_fphi = (double *)aligned_calloc(32, n_bodies * sizeof(double));
+    double *temp_ftheta = (double *)aligned_calloc(32, n_bodies * sizeof(double));
 
     // calculate forces using the tree
     for (int i = 0; i < count; i+=BLOCK_SIZE) {

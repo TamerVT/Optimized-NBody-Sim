@@ -46,9 +46,9 @@ int num_implementations = ARRAY_SIZE(functions);
 
 // names of functions
 // v1: blocked traversal
-// v2: blocked traversal + simplified trig functions
-// v3: blocked traversal + simplified trig functions + arena allocator
-// v4: blocked traversal + simplified trig functions + arena allocator + precalculated trig functions
+// v2: v1 + simplified trig functions
+// v3: v2 + arena allocator
+// v4: v3 + precalculated trig functions + aligned arrays
 // v5: v4 + unrolled precomputation + larger block size
 const char *names[] = {
     "base",
