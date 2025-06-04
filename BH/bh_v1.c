@@ -195,9 +195,8 @@ static void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256
 
     #if DEBUG
     printf("Node: (%f, %f, %f), mass %f\n", node->com_xcomp, node->com_ycomp, node->com_zcomp, node->mass);
-    print_m256d("size", size);
-    print_m256d("theta", theta);
-    print_m256d("condition", condition);
+    print_m256d("size2", size2);
+    print_m256d("theta", simde_mm256_set1_pd(THETA2));
     print_m256d("mac_satisfied_mask:", mac_satisfied_mask);
     print_m256d("mask", mask);
     #endif
@@ -285,11 +284,11 @@ void calculate_forces_v1(const Body_cartesian *bodies, int n_bodies, double *fr,
     }
 
     // linearize the tree
-    double *x_array = calloc(n_bodies, sizeof(double));
-    double *y_array = calloc(n_bodies, sizeof(double));
-    double *z_array = calloc(n_bodies, sizeof(double));
-    double *m_array = calloc(n_bodies, sizeof(double));
-    int *index_array = calloc(n_bodies, sizeof(int)); 
+    double *x_array = (double *)malloc(n_bodies * sizeof(double));
+    double *y_array = (double *)malloc(n_bodies * sizeof(double));
+    double *z_array = (double *)malloc(n_bodies * sizeof(double));
+    double *m_array = (double *)malloc(n_bodies * sizeof(double));
+    int *index_array = (int *)malloc(n_bodies * sizeof(int));
 
     int count = linearize_tree(root, x_array, y_array, z_array, m_array, index_array);
 
@@ -302,11 +301,12 @@ void calculate_forces_v1(const Body_cartesian *bodies, int n_bodies, double *fr,
     #endif
 
     // Temporary arrays for force calculation
-    double *temp_fr = calloc(n_bodies, sizeof(double));
-    double *temp_fphi = calloc(n_bodies, sizeof(double));
-    double *temp_ftheta = calloc(n_bodies, sizeof(double));
+    double *temp_fr = (double *)calloc(n_bodies, sizeof(double));
+    double *temp_fphi = (double *)calloc(n_bodies, sizeof(double));
+    double *temp_ftheta = (double *)calloc(n_bodies, sizeof(double));
 
     // calculate forces using the tree
+    // we don't need to handle leftovers as it's handled by masking
     for (int i = 0; i < count; i+=BLOCK_SIZE) {
         traverse_packed(root, i, count,
                         x_array, y_array, z_array, m_array,

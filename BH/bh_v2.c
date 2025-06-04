@@ -317,9 +317,9 @@ void calculate_forces_v2(const Body_cartesian *bodies, int n_bodies, double *fr,
     #endif
 
     // Temporary arrays for force calculation
-    double *temp_fr = malloc(sizeof(double) * n_bodies);
-    double *temp_fphi = malloc(sizeof(double) * n_bodies);
-    double *temp_ftheta = malloc(sizeof(double) * n_bodies);
+    double *temp_fr = (double *)calloc(n_bodies, sizeof(double));
+    double *temp_fphi = (double *)calloc(n_bodies, sizeof(double));
+    double *temp_ftheta = (double *)calloc(n_bodies, sizeof(double));
 
     // calculate forces using the tree
     for (int i = 0; i < count; i+=BLOCK_SIZE) {
