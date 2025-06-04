@@ -28,6 +28,10 @@ variables:
 
 .test_template: &test_template
   stage: test
+  parallel:
+    matrix:
+      - COMPILER: [gcc, clang]
+        IMPLEMENTATION: [v1, v2, v3, v4, v5, exact_brute]
   script:
     - cd BH/build_${ARCH}_${COMPILER}
     - |
@@ -112,12 +116,6 @@ test_avx:
       artifacts: true
     - job: build_avx_gcc
       artifacts: true
-  parallel:
-    matrix:
-      - COMPILER: [gcc, clang]
-        IMPLEMENTATION:
-          - blocked_traversal
-          - exact_brute
   variables:
     ARCH: avx
 
@@ -158,12 +156,6 @@ test_neon:
       artifacts: true
     - job: build_neon_clang
       artifacts: true
-  parallel:
-    matrix:
-      - COMPILER: [gcc, clang]
-        IMPLEMENTATION:
-          - blocked_traversal
-          - exact_brute
   variables:
     ARCH: neon
 
