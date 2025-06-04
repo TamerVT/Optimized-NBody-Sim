@@ -164,6 +164,7 @@ static void polar_insert_arena(Arena *arena, PolarNode *root, double xcomp, doub
     root->body_index = body_idx;
 }
 
+#if DEBUG
 static void print_m256d(const char* name, simde__m256d vec) {
     double data[4];
     simde_mm256_storeu_pd(data, vec); // Store the vector data into an array
@@ -171,6 +172,7 @@ static void print_m256d(const char* name, simde__m256d vec) {
     printf("%s: [%.2f, %.2f, %.2f, %.2f]\n",
            name, data[0], data[1], data[2], data[3]);
 }
+#endif
 
 #define BLOCK_SIZE 4    //should be multiple of 4 (or vector size of platform)
 

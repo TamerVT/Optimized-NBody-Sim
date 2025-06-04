@@ -103,12 +103,12 @@ const char* bh_name_of(BarnesHutFunc f) {
 
 
 int test(const Body_cartesian *bodies, int n, BarnesHutFunc func1, BarnesHutFunc func2, int num_iterations) {
-    double *fr_a = (double *)calloc(n, sizeof(double));
-    double *fphi_a = (double *)calloc(n, sizeof(double));
-    double *ftheta_a = (double *)calloc(n, sizeof(double));
-    double *fr_b = (double *)calloc(n, sizeof(double));
-    double *fphi_b = (double *)calloc(n, sizeof(double));
-    double *ftheta_b = (double *)calloc(n, sizeof(double));
+    double *fr_a = (double *)calloc(n+3, sizeof(double));
+    double *fphi_a = (double *)calloc(n+3, sizeof(double));
+    double *ftheta_a = (double *)calloc(n+3, sizeof(double));
+    double *fr_b = (double *)calloc(n+3, sizeof(double));
+    double *fphi_b = (double *)calloc(n+3, sizeof(double));
+    double *ftheta_b = (double *)calloc(n+3, sizeof(double));
 
     // print names of the functions
     printf("Comparing [%s]  vs  [%s]\n",

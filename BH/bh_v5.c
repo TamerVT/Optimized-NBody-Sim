@@ -230,6 +230,7 @@ static void polar_insert_arena(Arena *arena, PolarNode *root, double xcomp, doub
     root->body_index = body_idx;
 }
 
+#if DEBUG
 static void print_m256d(const char* name, simde__m256d vec) {
     double data[4];
     simde_mm256_storeu_pd(data, vec); // Store the vector data into an array
@@ -237,6 +238,7 @@ static void print_m256d(const char* name, simde__m256d vec) {
     printf("%s: [%.2f, %.2f, %.2f, %.2f]\n",
            name, data[0], data[1], data[2], data[3]);
 }
+#endif
 
 #define BLOCK_SIZE 8      //should be multiple of 4 (or vector size of platform)
 #define PRECOMPUTE_UNROLL_FACTOR 1 // Unroll factor for precomputation of sin/cos values
@@ -260,6 +262,7 @@ static int linearize_tree(PolarNode *node, double *x_array, double *y_array, dou
         *z_array = node->com_zcomp;
         *m_array = node->mass;
         *index_array = node->body_index;
+
         return 1;
     }
     // internal node
@@ -401,9 +404,8 @@ static void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256
 
     #if DEBUG
     printf("Node: (%f, %f, %f), mass %f\n", node->com_xcomp, node->com_ycomp, node->com_zcomp, node->mass);
-    print_m256d("size", size);
-    print_m256d("theta", theta);
-    print_m256d("condition", condition);
+    print_m256d("size", size2);
+    print_m256d("theta", simde_mm256_set1_pd(THETA2));
     print_m256d("mac_satisfied_mask:", mac_satisfied_mask);
     print_m256d("mask", mask);
     #endif
@@ -512,11 +514,19 @@ void calculate_forces_v5(const Body_cartesian *bodies, int n_bodies, double *fr,
     }
 
     // linearize the tree
-    double *x_array = (double *)aligned_alloc(32, n_bodies * sizeof(double));
-    double *y_array = (double *)aligned_alloc(32, n_bodies * sizeof(double));
-    double *z_array = (double *)aligned_alloc(32, n_bodies * sizeof(double));
-    double *m_array = (double *)aligned_alloc(32, n_bodies * sizeof(double));
+    // round up to the nearest multiple of BLOCK_SIZE
+    size_t array_size = ((n_bodies + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE * sizeof(double);
+    double *x_array = (double *)aligned_alloc(32, array_size);
+    double *y_array = (double *)aligned_alloc(32, array_size);
+    double *z_array = (double *)aligned_alloc(32, array_size);
+    double *m_array = (double *)aligned_alloc(32, array_size);
     int *index_array = (int *)malloc(sizeof(int) * n_bodies);
+
+    if (!x_array || !y_array || !z_array || !m_array || !index_array) {
+        fprintf(stderr, "Failed to allocate memory for linearized arrays.\n");
+        arena_free(&arena);
+        exit(EXIT_FAILURE);
+    }
 
     int count = linearize_tree(root, x_array, y_array, z_array, m_array, index_array);
 
@@ -529,10 +539,10 @@ void calculate_forces_v5(const Body_cartesian *bodies, int n_bodies, double *fr,
     #endif
 
     // Pre-calculate trigonometric factors for each particle
-    double *sin_phi_array = (double *)aligned_alloc(32, n_bodies * sizeof(double));
-    double *cos_phi_array = (double *)aligned_alloc(32, n_bodies * sizeof(double));
-    double *sin_theta_array = (double *)aligned_alloc(32, n_bodies * sizeof(double));
-    double *cos_theta_array = (double *)aligned_alloc(32, n_bodies * sizeof(double));
+    double *sin_phi_array = (double *)aligned_alloc(32, array_size);
+    double *cos_phi_array = (double *)aligned_alloc(32, array_size);
+    double *sin_theta_array = (double *)aligned_alloc(32, array_size);
+    double *cos_theta_array = (double *)aligned_alloc(32, array_size);
 
     const simde__m256d eps = simde_mm256_set1_pd(1e-9);
     const simde__m256d one = simde_mm256_set1_pd(1.0);
@@ -580,9 +590,9 @@ void calculate_forces_v5(const Body_cartesian *bodies, int n_bodies, double *fr,
     }
 
     // Temporary arrays for force calculation
-    double *temp_fr = (double *)aligned_calloc(32, n_bodies * sizeof(double));
-    double *temp_fphi = (double *)aligned_calloc(32, n_bodies * sizeof(double));
-    double *temp_ftheta = (double *)aligned_calloc(32, n_bodies * sizeof(double));
+    double *temp_fr = (double *)aligned_calloc(32, array_size);
+    double *temp_fphi = (double *)aligned_calloc(32, array_size);
+    double *temp_ftheta = (double *)aligned_calloc(32, array_size);
 
     // calculate forces using the tree
     for (int i = 0; i < count; i+=BLOCK_SIZE) {
