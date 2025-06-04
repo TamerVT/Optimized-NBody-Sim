@@ -4,19 +4,19 @@
 #include <stdlib.h>
 #include <math.h>
 #include <stdio.h>
-#include <stdint.h> 
+#include <stdint.h>
 #include "flop_counter.h"
 
 #if defined(__SSE2__) || defined(__aarch64__)
-  #include <simde/x86/avx2.h>
-  #include <simde/x86/fma.h>
-  #include <simde/x86/svml.h>
-  #include <simde/arm/neon.h>
+    #include <simde/x86/avx2.h>
+    #include <simde/x86/fma.h>
+    #include <simde/x86/svml.h>
+    #include <simde/arm/neon.h>
 #else
-  #warning SSE2/NEON support is not available. Code will not compile.
+    #warning SSE2/NEON support is not available. Code will not compile.
 #endif
 
-#define DEBUG 0 
+#define DEBUG 0
 #define THETA2 0.25
 
 
@@ -40,17 +40,17 @@ static int linearize_tree(PolarNode *node, double *x_array, double *y_array, dou
     if (!node) return 0;
 
     if (is_leaf(node)){
-#if DEBUG
+        #if DEBUG
         printf("Leaf node found at (%f, %f, %f), mass %f\n", node->com_xcomp, node->com_ycomp, node->com_zcomp, node->mass);
-#endif
+        #endif
 
-            *x_array = node->com_xcomp;
-            *y_array = node->com_ycomp;
-            *z_array = node->com_zcomp;
-            *m_array = node->mass;
-            *index_array = node->body_index;
-            return 1;
-            }
+        *x_array = node->com_xcomp;
+        *y_array = node->com_ycomp;
+        *z_array = node->com_zcomp;
+        *m_array = node->mass;
+        *index_array = node->body_index;
+        return 1;
+    }
     // internal node
     int count = 0;
     for (int i = 0; i < 8; ++i) {
@@ -99,7 +99,9 @@ static double node_size(PolarNode *n) {
     return fmax(dr, fmax(dphi_arc, dtheta_arc));
 }
 
-static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z, simde__m256d m, simde__m256d mask, simde__m256d *f_x, simde__m256d *f_y, simde__m256d *f_z) {
+static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z,
+                                simde__m256d m, simde__m256d mask,
+                                simde__m256d *f_x, simde__m256d *f_y, simde__m256d *f_z) {
     // NOTE: This function calculates polar forces. The input pointers *f_x, *f_y, *f_z
     // are assumed to be accumulators for the polar components F_r, F_phi, and F_theta.
 
@@ -116,9 +118,9 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
     // Add softening to prevent division by zero for close particles.
     distance = simde_mm256_add_pd(distance, simde_mm256_set1_pd(1e-18));
     distance = simde_mm256_sqrt_pd(distance);
-    
+
     simde__m256d inv_dist = simde_mm256_div_pd(simde_mm256_set1_pd(1.0), distance);
-    
+
     // dx is the vector from node to particle (particle - node).
     simde__m256d dx = simde_mm256_sub_pd(x, simde_mm256_set1_pd(node_x));
     simde__m256d dy = simde_mm256_sub_pd(y, simde_mm256_set1_pd(node_y));
@@ -134,13 +136,13 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
     simde__m256d Fx = simde_mm256_mul_pd(scalar_factor, simde_mm256_sub_pd(simde_mm256_setzero_pd(), dx));
     simde__m256d Fy = simde_mm256_mul_pd(scalar_factor, simde_mm256_sub_pd(simde_mm256_setzero_pd(), dy));
     simde__m256d Fz = simde_mm256_mul_pd(scalar_factor, simde_mm256_sub_pd(simde_mm256_setzero_pd(), dz));
-    
+
     simde__m256d r1_sq = simde_mm256_fmadd_pd(z, z, simde_mm256_fmadd_pd(y, y, simde_mm256_mul_pd(x, x)));
     // Soften r1 for acos and division, use r1_sq to preserve sign before sqrt for atan2
-    simde__m256d r1 = simde_mm256_sqrt_pd(simde_mm256_add_pd(r1_sq, simde_mm256_set1_pd(1e-20))); 
+    simde__m256d r1 = simde_mm256_sqrt_pd(simde_mm256_add_pd(r1_sq, simde_mm256_set1_pd(1e-20)));
 
-    simde__m256d phi1 = simde_mm256_atan2_pd(y, x); 
-    
+    simde__m256d phi1 = simde_mm256_atan2_pd(y, x);
+
     simde__m256d z_div_r1 = simde_mm256_div_pd(z, r1);
     z_div_r1 = simde_mm256_max_pd(simde_mm256_set1_pd(-1.0), simde_mm256_min_pd(simde_mm256_set1_pd(1.0), z_div_r1));
     simde__m256d theta1 = simde_mm256_acos_pd(z_div_r1);
@@ -166,7 +168,7 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
     simde__m256d f_phi_new = simde_mm256_add_pd(*f_y, Fphi);
     simde__m256d f_theta_new = simde_mm256_add_pd(*f_z, Ftheta);
 
-    // Update forces for active lanes 
+    // Update forces for active lanes
     *f_x = simde_mm256_blendv_pd(*f_x, f_r_new, mask);
     *f_y = simde_mm256_blendv_pd(*f_y, f_phi_new, mask);
     *f_z = simde_mm256_blendv_pd(*f_z, f_theta_new, mask);
@@ -178,9 +180,9 @@ static void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256
     if (!node || simde_mm256_movemask_pd(mask) == 0x0) { // No node or no active particles
         return;
     }
-#if DEBUG
+    #if DEBUG
     printf("---------------------------\n");
-#endif
+    #endif
 
     simde__m256d distance2 = distance2_packed(node, x, y, z);
 
@@ -191,14 +193,14 @@ static void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256
     simde__m256d mac_threshold = simde_mm256_mul_pd(simde_mm256_set1_pd(THETA2), distance2);
     simde__m256d mac_satisfied_mask = simde_mm256_cmp_pd(size2, mac_threshold, SIMDE_CMP_LT_OQ);
 
-#if DEBUG
+    #if DEBUG
     printf("Node: (%f, %f, %f), mass %f\n", node->com_xcomp, node->com_ycomp, node->com_zcomp, node->mass);
     print_m256d("size", size);
     print_m256d("theta", theta);
     print_m256d("condition", condition);
-    printf("simde_mm256_movemask_pd(condition): 0x%x\n", condition_mask);
+    print_m256d("mac_satisfied_mask:", mac_satisfied_mask);
     print_m256d("mask", mask);
-#endif
+    #endif
 
     simde__m256d interact_with_this_node_mask;
     if (is_leaf(node)) {
@@ -270,7 +272,7 @@ static void traverse_packed(PolarNode *node, int start_body_idx, int n_total_par
 void calculate_forces_v1(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
     PolarNode *root = new_pnode();
     FLOP(2);
-    root->r_min = 0.0; root->r_max = sqrt(3.0); 
+    root->r_min = 0.0; root->r_max = sqrt(3.0);
     root->t_min = 0.0; root->t_max = 2*PI;
     root->p_min = 0.0; root->p_max = PI;
 
@@ -283,21 +285,21 @@ void calculate_forces_v1(const Body_cartesian *bodies, int n_bodies, double *fr,
     }
 
     // linearize the tree
-    double *x_array = malloc(sizeof(double) * n_bodies);
-    double *y_array = malloc(sizeof(double) * n_bodies);
-    double *z_array = malloc(sizeof(double) * n_bodies);
-    double *m_array = malloc(sizeof(double) * n_bodies);
-    int *index_array = malloc(sizeof(int) * n_bodies); 
+    double *x_array = (double *)malloc(sizeof(double) * n_bodies);
+    double *y_array = (double *)malloc(sizeof(double) * n_bodies);
+    double *z_array = (double *)malloc(sizeof(double) * n_bodies);
+    double *m_array = (double *)malloc(sizeof(double) * n_bodies);
+    int *index_array = (int *)malloc(sizeof(int) * n_bodies);
 
     int count = linearize_tree(root, x_array, y_array, z_array, m_array, index_array);
 
-#if DEBUG
+    #if DEBUG
     printf("count: %d\n", count);
     // print the linearized arrays
     for (int i = 0; i < count; ++i) {
         printf("Body %d: (%f, %f, %f), mass %f, original index %d\n", i, x_array[i], y_array[i], z_array[i], m_array[i], index_array[i]);
     }
-#endif
+    #endif
 
     // Temporary arrays for force calculation
     double *temp_fr = malloc(sizeof(double) * n_bodies);
@@ -306,11 +308,10 @@ void calculate_forces_v1(const Body_cartesian *bodies, int n_bodies, double *fr,
 
     // calculate forces using the tree
     for (int i = 0; i < count; i+=BLOCK_SIZE) {
-        traverse_packed(root, i, count, 
-                        x_array, y_array, z_array, m_array, 
+        traverse_packed(root, i, count,
+                        x_array, y_array, z_array, m_array,
                         temp_fr, temp_fphi, temp_ftheta);
     }
-    
 
     if (count > 0) {
         for (int i = 0; i < count; i++) {
@@ -326,13 +327,13 @@ void calculate_forces_v1(const Body_cartesian *bodies, int n_bodies, double *fr,
     }
 
 
-#if DEBUG 
+    #if DEBUG
     printf("Final forces (first 10, original order):\n");
     for (int i = 0; i < 10 && i < n_bodies; i++) {
         printf("Body %d: fr: %.10e, fphi: %.10e, ftheta: %.10e\n", i, fr[i], fphi[i], ftheta[i]);
 
     }
-#endif
+    #endif
 
     free(x_array);
     free(y_array);
@@ -344,5 +345,3 @@ void calculate_forces_v1(const Body_cartesian *bodies, int n_bodies, double *fr,
     free(temp_ftheta);
     free_tree(root);
 }
-
-
