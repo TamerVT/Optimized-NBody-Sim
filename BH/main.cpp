@@ -85,7 +85,7 @@ int compare_forces(int num_bodies, double *fr_a, double *fphi_a, double *ftheta_
     for (int i = 0; i < num_bodies; i++) {
         if (fabs(fr_a[i] - fr_b[i]) > EPSILON || fabs(fphi_a[i] - fphi_b[i]) > EPSILON || fabs(ftheta_a[i] - ftheta_b[i]) > EPSILON) {
            // print difference
-            printf("Difference in forces for body %d: fr_a = %f, fr_b = %f, fphi_a = %f, fphi_b = %f, ftheta_a = %f, ftheta_b = %f\n",
+            printf("Difference in forces for body %d: fr_a = %.10e, fr_b = %.10e, fphi_a = %.10e, fphi_b = %.10e, ftheta_a = %.10e, ftheta_b = %.10e\n",
                 i, fr_a[i], fr_b[i], fphi_a[i], fphi_b[i], ftheta_a[i], ftheta_b[i]);
             return 1;
         }
