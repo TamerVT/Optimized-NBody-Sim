@@ -18,6 +18,7 @@ extern "C" {
     #include "bh_v2.h"
     #include "bh_v3.h"
     #include "bh_v4.h"
+    #include "bh_v5.h"
     #include "bh_simde.h"
     #include "flop_counter.h"
     #include "brute_wrapper.h"
@@ -36,6 +37,7 @@ BarnesHutFunc functions[] = {
     &calculate_forces_v2,
     &calculate_forces_v3,
     &calculate_forces_v4,
+    &calculate_forces_v5,
     &brute_wrapper
 
 };
@@ -47,12 +49,14 @@ int num_implementations = ARRAY_SIZE(functions);
 // v2: blocked traversal + simplified trig functions
 // v3: blocked traversal + simplified trig functions + arena allocator
 // v4: blocked traversal + simplified trig functions + arena allocator + precalculated trig functions
+// v5: v4 + unrolled precomputation + larger block size
 const char *names[] = {
     "base",
     "v1",
     "v2",
     "v3",
     "v4",
+    "v5",
     "exact_brute"
 };
 
