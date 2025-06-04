@@ -1,5 +1,4 @@
 #include "bh.h"
-#include "bh_v3.h"
 #include "bh_v6.h"
 #include "body.h"
 #include <stdlib.h>
@@ -16,6 +15,26 @@
 #else
     #warning SSE2/NEON support is not available. Code will not compile.
 #endif
+
+
+typedef struct {
+    char *memory;
+    size_t total_size;
+    size_t offset;
+} Arena;
+
+
+
+typedef struct PolarNode_v6 { 
+    double mass;
+    double com_xcomp, com_ycomp, com_zcomp;
+    double r_min, r_max;
+    double t_min, t_max;
+    double p_min, p_max;
+    double size_sq; // <<< The field specific to v6
+    struct PolarNode_v6 *child[8]; 
+    int body_index;
+} PolarNode_v6; // << Use this name internally in bh_v6.c
 
 #define DEBUG 0
 #define THETA2 0.25
@@ -116,8 +135,8 @@ static void* arena_alloc(Arena *a, size_t size) {
     return ptr;
 }
 
-static PolarNode *new_pnode_arena(Arena *a) {
-    return (PolarNode *)arena_alloc(a, sizeof(PolarNode));
+static PolarNode_v6 *new_pnode_arena(Arena *a) {
+    return (PolarNode_v6 *)arena_alloc(a, sizeof(PolarNode_v6));
 }
 
 static void* aligned_calloc(size_t alignment, size_t size) {
@@ -128,7 +147,7 @@ static void* aligned_calloc(size_t alignment, size_t size) {
     return ptr;
 }
 
-static int quadrant_polar(const PolarNode *n, double xcomp, double ycomp, double zcomp) {
+static int quadrant_polar(const PolarNode_v6 *n, double xcomp, double ycomp, double zcomp) {
     // only addition and multiplications
     FLOP(18);
 
@@ -150,7 +169,7 @@ static int quadrant_polar(const PolarNode *n, double xcomp, double ycomp, double
     return ri*4 + ti*2 + pi;
 }
 
-static void quad_polar_bbox(const PolarNode *n, int q,
+static void quad_polar_bbox(const PolarNode_v6 *n, int q,
                             double *rmin, double *rmax,
                             double *tmin, double *tmax,
                             double *pmin, double *pmax)
@@ -170,7 +189,38 @@ static void quad_polar_bbox(const PolarNode *n, int q,
     else            { *pmin = p_mid;    *pmax = n->p_max; }
 }
 
-static void polar_insert_arena(Arena *arena, PolarNode *root, double xcomp, double ycomp, double zcomp, double m, int body_idx)
+static bool is_leaf(PolarNode_v6 *node) {
+    return node->child[0] == NULL && node->child[1] == NULL && node->child[2] == NULL && node->child[3] == NULL &&
+           node->child[4] == NULL && node->child[5] == NULL && node->child[6] == NULL && node->child[7] == NULL;
+}
+
+
+static double compute_node_actual_size_from_bounds(double r_min_node, double r_max_node,
+                                                   double p_min_node, double p_max_node,
+                                                   double t_min_node, double t_max_node) {
+    FLOP(1);
+    double dr = r_max_node - r_min_node;
+
+    FLOP(2);
+    double dphi_arc = r_max_node * (p_max_node - p_min_node);
+
+    double max_sin_phi_in_cell;
+    FLOP(5);
+    if (p_min_node <= PI / 2.0 && p_max_node >= PI / 2.0) {
+        max_sin_phi_in_cell = 1.0;
+    } else {
+        max_sin_phi_in_cell = fmax(sin(p_min_node), sin(p_max_node));
+    }
+
+    FLOP(3);
+    double dtheta_arc = r_max_node * max_sin_phi_in_cell * (t_max_node - t_min_node);
+
+    FLOP(2);
+    return fmax(dr, fmax(dphi_arc, dtheta_arc));
+}
+
+
+static void polar_insert_arena(Arena *arena, PolarNode_v6 *root, double xcomp, double ycomp, double zcomp, double m, int body_idx)
 {
     FLOP(0);
     if (root->mass == 0.0) {                       /* empty cell → store body      */
@@ -182,45 +232,46 @@ static void polar_insert_arena(Arena *arena, PolarNode *root, double xcomp, doub
         return;
     }
 
-    if (root->child[0] == NULL
-        && root->child[1] == NULL
-        && root->child[2] == NULL
-        && root->child[3] == NULL
-        && root->child[4] == NULL
-        && root->child[5] == NULL
-        && root->child[6] == NULL
-        && root->child[7] == NULL) {                  /* first subdivision            */
+    if (is_leaf(root)) {                  /* first subdivision of this leaf node */
+        // Current 'root' is a leaf holding a particle. Move this particle to a new child.
         int old_body_index = root->body_index;
-        root->body_index = -1;
-        int oldq = quadrant_polar(root, root->com_xcomp, root->com_ycomp, root->com_zcomp);
-        double rmin, rmax, tmin, tmax, pmin, pmax;
-        quad_polar_bbox(root, oldq, &rmin, &rmax, &tmin, &tmax, &pmin, &pmax);
+        double old_com_x = root->com_xcomp;
+        double old_com_y = root->com_ycomp;
+        double old_com_z = root->com_zcomp;
+        double old_mass = root->mass;
 
-        // Allocate a new PolarNode from the arena
-        PolarNode *c = new_pnode_arena(arena);
+        root->body_index = -1; // 'root' is now an internal node
 
-        c->r_min = rmin; c->r_max = rmax;
-        c->t_min = tmin; c->t_max = tmax;
-        c->p_min = pmin; c->p_max = pmax;
-        root->child[oldq] = c;
+        int oldq = quadrant_polar(root, old_com_x, old_com_y, old_com_z);
+        double rmin_old, rmax_old, tmin_old, tmax_old, pmin_old, pmax_old;
+        quad_polar_bbox(root, oldq, &rmin_old, &rmax_old, &tmin_old, &tmax_old, &pmin_old, &pmax_old);
 
-        polar_insert_arena(arena, c, root->com_xcomp, root->com_ycomp, root->com_zcomp, root->mass, old_body_index);
+        PolarNode_v6 *c_old = new_pnode_arena(arena);
+        c_old->r_min = rmin_old; c_old->r_max = rmax_old;
+        c_old->t_min = tmin_old; c_old->t_max = tmax_old;
+        c_old->p_min = pmin_old; c_old->p_max = pmax_old;
+        double actual_size_c_old = compute_node_actual_size_from_bounds(c_old->r_min, c_old->r_max, c_old->p_min, c_old->p_max, c_old->t_min, c_old->t_max);
+        c_old->size_sq = actual_size_c_old * actual_size_c_old; FLOP(1); // Squaring
+        root->child[oldq] = c_old;
+
+        polar_insert_arena(arena, c_old, old_com_x, old_com_y, old_com_z, old_mass, old_body_index);
     }
 
-    int q = quadrant_polar(root, xcomp, ycomp, zcomp);
-    if (root->child[q] == NULL) {
-        double rmin, rmax, tmin, tmax, pmin, pmax;
-        quad_polar_bbox(root, q, &rmin, &rmax, &tmin, &tmax, &pmin, &pmax);
+    // 'root' is now treated as an internal node. Insert the new particle.
+    int q_new = quadrant_polar(root, xcomp, ycomp, zcomp);
+    if (root->child[q_new] == NULL) {
+        double rmin_new, rmax_new, tmin_new, tmax_new, pmin_new, pmax_new;
+        quad_polar_bbox(root, q_new, &rmin_new, &rmax_new, &tmin_new, &tmax_new, &pmin_new, &pmax_new);
 
-        // Allocate a new PolarNode from the arena
-        PolarNode *c = new_pnode_arena(arena);
-
-        c->r_min = rmin; c->r_max = rmax;
-        c->t_min = tmin; c->t_max = tmax;
-        c->p_min = pmin; c->p_max = pmax;
-        root->child[q] = c;
+        PolarNode_v6 *c_new = new_pnode_arena(arena);
+        c_new->r_min = rmin_new; c_new->r_max = rmax_new;
+        c_new->t_min = tmin_new; c_new->t_max = tmax_new;
+        c_new->p_min = pmin_new; c_new->p_max = pmax_new;
+        double actual_size_c_new = compute_node_actual_size_from_bounds(c_new->r_min, c_new->r_max, c_new->p_min, c_new->p_max, c_new->t_min, c_new->t_max);
+        c_new->size_sq = actual_size_c_new * actual_size_c_new; FLOP(1); // Squaring
+        root->child[q_new] = c_new;
     }
-    polar_insert_arena(arena, root->child[q], xcomp, ycomp, zcomp, m, body_idx);
+    polar_insert_arena(arena, root->child[q_new], xcomp, ycomp, zcomp, m, body_idx);
 
     double M = root->mass + m;
     root->com_xcomp = (root->com_xcomp*root->mass + xcomp*m) / M;
@@ -240,13 +291,8 @@ static void print_m256d(const char* name, simde__m256d vec) {
 }
 #endif
 
-static bool is_leaf(PolarNode *node) {
-    return node->child[0] == NULL && node->child[1] == NULL && node->child[2] == NULL && node->child[3] == NULL &&
-           node->child[4] == NULL && node->child[5] == NULL && node->child[6] == NULL && node->child[7] == NULL;
-}
-
 // linearize tree by traversing with DFS
-static int linearize_tree(PolarNode *node, double *x_array, double *y_array, double *z_array, double *m_array, int *index_array) {
+static int linearize_tree(PolarNode_v6 *node, double *x_array, double *y_array, double *z_array, double *m_array, int *index_array) {
     if (!node) return 0;
 
     if (is_leaf(node)){
@@ -272,7 +318,7 @@ static int linearize_tree(PolarNode *node, double *x_array, double *y_array, dou
     return count;
 }
 
-static simde__m256d distance2_packed(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z){
+static simde__m256d distance2_packed(PolarNode_v6 *node, simde__m256d x, simde__m256d y, simde__m256d z){
     simde__m256d node_x = simde_mm256_set1_pd(node->com_xcomp);
     simde__m256d node_y = simde_mm256_set1_pd(node->com_ycomp);
     simde__m256d node_z = simde_mm256_set1_pd(node->com_zcomp);
@@ -288,29 +334,8 @@ static simde__m256d distance2_packed(PolarNode *node, simde__m256d x, simde__m25
     return r_sq_geom;
 }
 
-static double node_size(PolarNode *n) {
-    FLOP(1);
-    double dr = n->r_max - n->r_min;
 
-    FLOP(2);
-    double dphi_arc = n->r_max * (n->p_max - n->p_min);
-
-    double max_sin_phi_in_cell;
-    FLOP(5);
-    if (n->p_min <= PI / 2.0 && n->p_max >= PI / 2.0) {
-        max_sin_phi_in_cell = 1.0;
-    } else {
-        max_sin_phi_in_cell = fmax(sin(n->p_min), sin(n->p_max));
-    }
-
-    FLOP(3);
-    double dtheta_arc = n->r_max * max_sin_phi_in_cell * (n->t_max - n->t_min);
-
-    FLOP(2);
-    return fmax(dr, fmax(dphi_arc, dtheta_arc));
-}
-
-static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z,
+static void polar_force_packed(PolarNode_v6 *node, simde__m256d x, simde__m256d y, simde__m256d z,
                                 simde__m256d particle_masses, simde__m256d mask,
                                 simde__m256d *f_r_accum, simde__m256d *f_phi_accum, simde__m256d *f_theta_accum,
                                 simde__m256d sin_phi, simde__m256d cos_phi,
@@ -379,7 +404,7 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
 }
 
 
-static void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z, simde__m256d m, simde__m256d mask,
+static void recurse(PolarNode_v6 *node, simde__m256d x, simde__m256d y, simde__m256d z, simde__m256d m, simde__m256d mask,
                     simde__m256d *f_x, simde__m256d *f_y, simde__m256d *f_z,
                     simde__m256d sin_phi, simde__m256d cos_phi, simde__m256d sin_theta, simde__m256d cos_theta){
 
@@ -392,8 +417,8 @@ static void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256
 
     simde__m256d distance2 = distance2_packed(node, x, y, z);
 
-    double current_node_size = node_size(node);
-    simde__m256d size2 = simde_mm256_set1_pd(current_node_size * current_node_size);
+    
+    simde__m256d size2 = simde_mm256_set1_pd(node->size_sq); 
 
     FLOP(4);
     simde__m256d mac_threshold = simde_mm256_mul_pd(simde_mm256_set1_pd(THETA2), distance2);
@@ -446,7 +471,7 @@ static void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256
 }
 
 
-static void traverse_packed(PolarNode *node, int start_body_idx, int n_total_particles_linearized,
+static void traverse_packed(PolarNode_v6 *node, int start_body_idx, int n_total_particles_linearized,
                             double *x_array, double *y_array, double *z_array, double *m_array,
                             double *f_x, double *f_y, double *f_z,
                             double *sin_phi_array, double *cos_phi_array,
@@ -490,17 +515,20 @@ static void traverse_packed(PolarNode *node, int start_body_idx, int n_total_par
 
 void calculate_forces_v6(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
     // Initialize the arena
-    size_t arena_size = n_bodies * sizeof(PolarNode) * 4;
+    size_t arena_size = n_bodies * sizeof(PolarNode_v6) * 4;
     Arena arena;
     arena_init(&arena, arena_size);
 
     // Allocate root node
-    PolarNode *root = new_pnode_arena(&arena);
+    PolarNode_v6 *root = new_pnode_arena(&arena);
 
     FLOP(2);
     root->r_min = 0.0; root->r_max = sqrt(3.0);
     root->t_min = 0.0; root->t_max = 2*PI;
     root->p_min = 0.0; root->p_max = PI;
+    // Precompute root node's squared size
+    double actual_size_root = compute_node_actual_size_from_bounds(root->r_min, root->r_max, root->p_min, root->p_max, root->t_min, root->t_max);
+    root->size_sq = actual_size_root * actual_size_root; FLOP(1); // Squaring
 
     // build the tree
     for (int i = 0; i < n_bodies; ++i) {
@@ -512,16 +540,24 @@ void calculate_forces_v6(const Body_cartesian *bodies, int n_bodies, double *fr,
 
     // linearize the tree
     // round up to the nearest multiple of BLOCK_SIZE
-    size_t array_size = ((n_bodies + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE * sizeof(double);
-    double *x_array = (double *)aligned_alloc(32, array_size);
-    double *y_array = (double *)aligned_alloc(32, array_size);
-    double *z_array = (double *)aligned_alloc(32, array_size);
-    double *m_array = (double *)aligned_alloc(32, array_size);
+    size_t array_size_elements = ((n_bodies + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE;
+    size_t array_size_bytes = array_size_elements * sizeof(double);
+
+    double *x_array = (double *)aligned_alloc(32, array_size_bytes);
+    double *y_array = (double *)aligned_alloc(32, array_size_bytes);
+    double *z_array = (double *)aligned_alloc(32, array_size_bytes);
+    double *m_array = (double *)aligned_alloc(32, array_size_bytes);
     int *index_array = (int *)malloc(sizeof(int) * n_bodies);
 
     if (!x_array || !y_array || !z_array || !m_array || !index_array) {
         fprintf(stderr, "Failed to allocate memory for linearized arrays.\n");
         arena_free(&arena);
+        // Potentially free already allocated arrays if some succeeded before one failed
+        if (x_array) free(x_array);
+        if (y_array) free(y_array);
+        if (z_array) free(z_array);
+        if (m_array) free(m_array);
+        if (index_array) free(index_array);
         exit(EXIT_FAILURE);
     }
 
@@ -536,16 +572,18 @@ void calculate_forces_v6(const Body_cartesian *bodies, int n_bodies, double *fr,
     #endif
 
     // Pre-calculate trigonometric factors for each particle
-    double *sin_phi_array = (double *)aligned_alloc(32, array_size);
-    double *cos_phi_array = (double *)aligned_alloc(32, array_size);
-    double *sin_theta_array = (double *)aligned_alloc(32, array_size);
-    double *cos_theta_array = (double *)aligned_alloc(32, array_size);
+    double *sin_phi_array = (double *)aligned_alloc(32, array_size_bytes);
+    double *cos_phi_array = (double *)aligned_alloc(32, array_size_bytes);
+    double *sin_theta_array = (double *)aligned_alloc(32, array_size_bytes);
+    double *cos_theta_array = (double *)aligned_alloc(32, array_size_bytes);
 
     const simde__m256d eps = simde_mm256_set1_pd(1e-9);
     const simde__m256d one = simde_mm256_set1_pd(1.0);
 
     int i = 0;
-    for (; i < count - BLOCK_SIZE*PRECOMPUTE_UNROLL_FACTOR; i += BLOCK_SIZE*PRECOMPUTE_UNROLL_FACTOR) {
+    int limit_unrolled = count - (count % (BLOCK_SIZE * PRECOMPUTE_UNROLL_FACTOR));
+
+    for (i = 0; i < limit_unrolled; i += BLOCK_SIZE*PRECOMPUTE_UNROLL_FACTOR) {
         // Load all vectors first to maximize memory bandwidth
             #define X(offset) LOAD_VECTORS(offset)
             UNROLL_LIST
@@ -587,12 +625,12 @@ void calculate_forces_v6(const Body_cartesian *bodies, int n_bodies, double *fr,
     }
 
     // Temporary arrays for force calculation
-    double *temp_fr = (double *)aligned_calloc(32, array_size);
-    double *temp_fphi = (double *)aligned_calloc(32, array_size);
-    double *temp_ftheta = (double *)aligned_calloc(32, array_size);
+    double *temp_fr = (double *)aligned_calloc(32, array_size_bytes);
+    double *temp_fphi = (double *)aligned_calloc(32, array_size_bytes);
+    double *temp_ftheta = (double *)aligned_calloc(32, array_size_bytes);
 
     // calculate forces using the tree
-    for (int i = 0; i < count; i+=BLOCK_SIZE) {
+    for (i = 0; i < count; i+=BLOCK_SIZE) {
         traverse_packed(root, i, count,
                         x_array, y_array, z_array, m_array,
                         temp_fr, temp_fphi, temp_ftheta,
