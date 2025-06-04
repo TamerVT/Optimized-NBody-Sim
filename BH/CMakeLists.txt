@@ -23,6 +23,7 @@ set(SOURCES
     bh_v3.c
     bh_v4.c
     bh_v5.c
+    bh_v6.c
     bh_simde.c
     flop_counter.c
     argparse/argparse.c

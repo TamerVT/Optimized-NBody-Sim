@@ -1,0 +1,638 @@
+#include "bh.h"
+#include "bh_v3.h"
+#include "bh_v6.h"
+#include "body.h"
+#include <stdlib.h>
+#include <math.h>
+#include <stdio.h>
+#include "flop_counter.h"
+#include <string.h>
+
+#if defined(__SSE2__) || defined(__aarch64__)
+    #include <simde/x86/avx2.h>
+    #include <simde/x86/fma.h>
+    #include <simde/x86/svml.h>
+    #include <simde/arm/neon.h>
+#else
+    #warning SSE2/NEON support is not available. Code will not compile.
+#endif
+
+#define DEBUG 0
+#define THETA2 0.25
+
+#define BLOCK_SIZE 4      //should be multiple of 4 (or vector size of platform)
+#define PRECOMPUTE_UNROLL_FACTOR 4 // Unroll factor for precomputation of sin/cos values
+
+#define LOAD_VECTORS(offset) \
+    const simde__m256d x_##offset = simde_mm256_load_pd(&x_array[i + (offset)]); \
+    const simde__m256d y_##offset = simde_mm256_load_pd(&y_array[i + (offset)]); \
+    const simde__m256d z_##offset = simde_mm256_load_pd(&z_array[i + (offset)]);
+
+#define COMPUTE_R_SQUARED(offset) \
+    const simde__m256d r_xy_sq_angle_##offset = simde_mm256_fmadd_pd(y_##offset, y_##offset, simde_mm256_fmadd_pd(x_##offset, x_##offset, eps)); \
+    const simde__m256d r1_sq_angle_##offset = simde_mm256_fmadd_pd(z_##offset, z_##offset, r_xy_sq_angle_##offset);
+
+#define COMPUTE_SQRT(offset) \
+    const simde__m256d r_xy_angle_##offset = simde_mm256_sqrt_pd(r_xy_sq_angle_##offset); \
+    const simde__m256d r1_angle_##offset = simde_mm256_sqrt_pd(r1_sq_angle_##offset);
+
+#define COMPUTE_INVERSE(offset) \
+    const simde__m256d inv_r_xy_angle_##offset = simde_mm256_div_pd(one, r_xy_angle_##offset); \
+    const simde__m256d inv_r1_angle_##offset = simde_mm256_div_pd(one, r1_angle_##offset);
+
+#define COMPUTE_TRIG(offset) \
+    const simde__m256d cos_phi_##offset = simde_mm256_mul_pd(x_##offset, inv_r_xy_angle_##offset); \
+    const simde__m256d sin_phi_##offset = simde_mm256_mul_pd(y_##offset, inv_r_xy_angle_##offset); \
+    const simde__m256d cos_theta_##offset = simde_mm256_mul_pd(z_##offset, inv_r1_angle_##offset); \
+    const simde__m256d sin_theta_##offset = simde_mm256_mul_pd(r_xy_angle_##offset, inv_r1_angle_##offset);
+
+#define STORE_RESULTS(offset) \
+    simde_mm256_store_pd(&sin_phi_array[i + (offset)], sin_phi_##offset); \
+    simde_mm256_store_pd(&cos_phi_array[i + (offset)], cos_phi_##offset); \
+    simde_mm256_store_pd(&sin_theta_array[i + (offset)], sin_theta_##offset); \
+    simde_mm256_store_pd(&cos_theta_array[i + (offset)], cos_theta_##offset);
+
+#if PRECOMPUTE_UNROLL_FACTOR == 4
+    #define UNROLL_LIST \
+        X(0) \
+        X(4) \
+        X(8) \
+        X(12)
+#elif PRECOMPUTE_UNROLL_FACTOR == 8
+    #define UNROLL_LIST \
+        X(0) \
+        X(4) \
+        X(8) \
+        X(12) \
+        X(16) \
+        X(20) \
+        X(24) \
+        X(28)
+#elif PRECOMPUTE_UNROLL_FACTOR == 2
+    #define UNROLL_LIST \
+        X(0) \
+        X(4)
+#else
+    #define UNROLL_LIST \
+        X(0)
+#endif
+
+
+static void arena_init(Arena *a, size_t size) {
+    a->memory = (char*)malloc(size);
+    if (!a->memory) {
+        fprintf(stderr, "Failed to allocate memory for arena.\n");
+        exit(EXIT_FAILURE);
+    }
+    a->total_size = size;
+    a->offset = 0;
+}
+
+static void arena_free(Arena *a) {
+    free(a->memory);
+    a->memory = NULL;
+    a->total_size = 0;
+    a->offset = 0;
+}
+
+static void arena_reset(Arena *a) {
+    a->offset = 0;
+}
+
+static void* arena_alloc(Arena *a, size_t size) {
+    // Align the offset to the next multiple of 8
+    size_t aligned_offset = (a->offset + 7) & ~7;
+
+    if (aligned_offset + size > a->total_size) {
+        fprintf(stderr, "Arena out of memory! Requested %zu, available %zu.\n", size, a->total_size - a->offset);
+        exit(EXIT_FAILURE);
+    }
+
+    void *ptr = a->memory + aligned_offset;
+    a->offset = aligned_offset + size;
+
+    memset(ptr, 0, size);
+
+    return ptr;
+}
+
+static PolarNode *new_pnode_arena(Arena *a) {
+    return (PolarNode *)arena_alloc(a, sizeof(PolarNode));
+}
+
+static void* aligned_calloc(size_t alignment, size_t size) {
+    void* ptr = aligned_alloc(alignment, size);
+    if (ptr) {
+        memset(ptr, 0, size);
+    }
+    return ptr;
+}
+
+static int quadrant_polar(const PolarNode *n, double xcomp, double ycomp, double zcomp) {
+    // only addition and multiplications
+    FLOP(18);
+
+    FLOP(12);
+    double r = sqrt(xcomp*xcomp + ycomp*ycomp + zcomp*zcomp) + 1e-9;
+    FLOP(40);
+    double theta = atan2(ycomp, xcomp);
+    FLOP(40);
+    double phi = acos(zcomp/r);
+    if (theta < 0) theta += 2*PI;
+
+    double r_mid = 0.5*(n->r_min + n->r_max);
+    double t_mid = 0.5*(n->t_min + n->t_max);
+    double p_mid = 0.5*(n->p_min + n->p_max);
+
+    int ri = (r >= r_mid);
+    int ti = (theta >= t_mid);
+    int pi = (phi >= p_mid);
+    return ri*4 + ti*2 + pi;
+}
+
+static void quad_polar_bbox(const PolarNode *n, int q,
+                            double *rmin, double *rmax,
+                            double *tmin, double *tmax,
+                            double *pmin, double *pmax)
+{
+    FLOP(6);
+    double r_mid = 0.5*(n->r_min + n->r_max);
+    double t_mid = 0.5*(n->t_min + n->t_max);
+    double p_mid = 0.5*(n->p_min + n->p_max);
+
+    if (q < 4) { *rmin = n->r_min; *rmax = r_mid; }
+    else       { *rmin = r_mid;    *rmax = n->r_max; }
+
+    if (q % 4 < 2) { *tmin = n->t_min; *tmax = t_mid; }
+    else            { *tmin = t_mid;    *tmax = n->t_max; }
+
+    if (q % 2 == 0) { *pmin = n->p_min; *pmax = p_mid; }
+    else            { *pmin = p_mid;    *pmax = n->p_max; }
+}
+
+static void polar_insert_arena(Arena *arena, PolarNode *root, double xcomp, double ycomp, double zcomp, double m, int body_idx)
+{
+    FLOP(0);
+    if (root->mass == 0.0) {                       /* empty cell → store body      */
+        root->mass = m;
+        root->com_xcomp = xcomp;
+        root->com_ycomp = ycomp;
+        root->com_zcomp = zcomp;
+        root->body_index = body_idx;
+        return;
+    }
+
+    if (root->child[0] == NULL
+        && root->child[1] == NULL
+        && root->child[2] == NULL
+        && root->child[3] == NULL
+        && root->child[4] == NULL
+        && root->child[5] == NULL
+        && root->child[6] == NULL
+        && root->child[7] == NULL) {                  /* first subdivision            */
+        int old_body_index = root->body_index;
+        root->body_index = -1;
+        int oldq = quadrant_polar(root, root->com_xcomp, root->com_ycomp, root->com_zcomp);
+        double rmin, rmax, tmin, tmax, pmin, pmax;
+        quad_polar_bbox(root, oldq, &rmin, &rmax, &tmin, &tmax, &pmin, &pmax);
+
+        // Allocate a new PolarNode from the arena
+        PolarNode *c = new_pnode_arena(arena);
+
+        c->r_min = rmin; c->r_max = rmax;
+        c->t_min = tmin; c->t_max = tmax;
+        c->p_min = pmin; c->p_max = pmax;
+        root->child[oldq] = c;
+
+        polar_insert_arena(arena, c, root->com_xcomp, root->com_ycomp, root->com_zcomp, root->mass, old_body_index);
+    }
+
+    int q = quadrant_polar(root, xcomp, ycomp, zcomp);
+    if (root->child[q] == NULL) {
+        double rmin, rmax, tmin, tmax, pmin, pmax;
+        quad_polar_bbox(root, q, &rmin, &rmax, &tmin, &tmax, &pmin, &pmax);
+
+        // Allocate a new PolarNode from the arena
+        PolarNode *c = new_pnode_arena(arena);
+
+        c->r_min = rmin; c->r_max = rmax;
+        c->t_min = tmin; c->t_max = tmax;
+        c->p_min = pmin; c->p_max = pmax;
+        root->child[q] = c;
+    }
+    polar_insert_arena(arena, root->child[q], xcomp, ycomp, zcomp, m, body_idx);
+
+    double M = root->mass + m;
+    root->com_xcomp = (root->com_xcomp*root->mass + xcomp*m) / M;
+    root->com_ycomp = (root->com_ycomp*root->mass + ycomp*m) / M;
+    root->com_zcomp = (root->com_zcomp*root->mass + zcomp*m) / M;
+    root->mass = M;
+    root->body_index = body_idx;
+}
+
+#if DEBUG
+static void print_m256d(const char* name, simde__m256d vec) {
+    double data[4];
+    simde_mm256_storeu_pd(data, vec); // Store the vector data into an array
+
+    printf("%s: [%.2f, %.2f, %.2f, %.2f]\n",
+           name, data[0], data[1], data[2], data[3]);
+}
+#endif
+
+static bool is_leaf(PolarNode *node) {
+    return node->child[0] == NULL && node->child[1] == NULL && node->child[2] == NULL && node->child[3] == NULL &&
+           node->child[4] == NULL && node->child[5] == NULL && node->child[6] == NULL && node->child[7] == NULL;
+}
+
+// linearize tree by traversing with DFS
+static int linearize_tree(PolarNode *node, double *x_array, double *y_array, double *z_array, double *m_array, int *index_array) {
+    if (!node) return 0;
+
+    if (is_leaf(node)){
+        #if DEBUG
+        printf("Leaf node found at (%f, %f, %f), mass %f\n", node->com_xcomp, node->com_ycomp, node->com_zcomp, node->mass);
+        #endif
+
+        *x_array = node->com_xcomp;
+        *y_array = node->com_ycomp;
+        *z_array = node->com_zcomp;
+        *m_array = node->mass;
+        *index_array = node->body_index;
+
+        return 1;
+    }
+    // internal node
+    int count = 0;
+    for (int i = 0; i < 8; ++i) {
+        if (node->child[i]) {
+            count += linearize_tree(node->child[i], x_array + count, y_array + count, z_array + count, m_array + count, index_array + count);
+        }
+    }
+    return count;
+}
+
+static simde__m256d distance2_packed(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z){
+    simde__m256d node_x = simde_mm256_set1_pd(node->com_xcomp);
+    simde__m256d node_y = simde_mm256_set1_pd(node->com_ycomp);
+    simde__m256d node_z = simde_mm256_set1_pd(node->com_zcomp);
+
+    const simde__m256d dx = simde_mm256_sub_pd(node_x, x);
+    const simde__m256d dy = simde_mm256_sub_pd(node_y, y);
+    const simde__m256d dz = simde_mm256_sub_pd(node_z, z);
+
+    simde__m256d r_sq_geom = simde_mm256_mul_pd(dx, dx);
+    r_sq_geom = simde_mm256_fmadd_pd(dy, dy, r_sq_geom);
+    r_sq_geom = simde_mm256_fmadd_pd(dz, dz, r_sq_geom);
+
+    return r_sq_geom;
+}
+
+static double node_size(PolarNode *n) {
+    FLOP(1);
+    double dr = n->r_max - n->r_min;
+
+    FLOP(2);
+    double dphi_arc = n->r_max * (n->p_max - n->p_min);
+
+    double max_sin_phi_in_cell;
+    FLOP(5);
+    if (n->p_min <= PI / 2.0 && n->p_max >= PI / 2.0) {
+        max_sin_phi_in_cell = 1.0;
+    } else {
+        max_sin_phi_in_cell = fmax(sin(n->p_min), sin(n->p_max));
+    }
+
+    FLOP(3);
+    double dtheta_arc = n->r_max * max_sin_phi_in_cell * (n->t_max - n->t_min);
+
+    FLOP(2);
+    return fmax(dr, fmax(dphi_arc, dtheta_arc));
+}
+
+static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z,
+                                simde__m256d particle_masses, simde__m256d mask,
+                                simde__m256d *f_r_accum, simde__m256d *f_phi_accum, simde__m256d *f_theta_accum,
+                                simde__m256d sin_phi, simde__m256d cos_phi,
+                                simde__m256d sin_theta, simde__m256d cos_theta) {
+
+    double node_mass_scalar = node->mass;
+    FLOP(1);
+    if (node_mass_scalar == 0.0) return;
+
+    // Setup Constants
+    // Pre-multiply G * node_mass as scalars before broadcasting.
+    const simde__m256d G_node_mass_vec = simde_mm256_set1_pd(G * node_mass_scalar);
+
+    const simde__m256d node_pos_x = simde_mm256_set1_pd(node->com_xcomp);
+    const simde__m256d node_pos_y = simde_mm256_set1_pd(node->com_ycomp);
+    const simde__m256d node_pos_z = simde_mm256_set1_pd(node->com_zcomp);
+    const simde__m256d one = simde_mm256_set1_pd(1.0);
+    const simde__m256d eps = simde_mm256_set1_pd(1e-9);
+
+    FLOP(3*4);
+    const simde__m256d dx = simde_mm256_sub_pd(node_pos_x, x);
+    const simde__m256d dy = simde_mm256_sub_pd(node_pos_y, y);
+    const simde__m256d dz = simde_mm256_sub_pd(node_pos_z, z);
+
+    // Calculate squared distance
+    FLOP(4);
+    simde__m256d r_sq_geom = simde_mm256_mul_pd(dx, dx);
+    FLOP(2*8);
+    r_sq_geom = simde_mm256_fmadd_pd(dy, dy, r_sq_geom);
+    r_sq_geom = simde_mm256_fmadd_pd(dz, dz, r_sq_geom);
+
+    FLOP(3*4);
+    const simde__m256d r_sq_force = simde_mm256_add_pd(r_sq_geom, eps);
+    const simde__m256d inv_r_force_sq = simde_mm256_div_pd(one, r_sq_force);
+    FLOP(4*30); //TODO: sqrt FLOP count
+    const simde__m256d inv_r_force = simde_mm256_sqrt_pd(inv_r_force_sq);
+    const simde__m256d inv_r_force_cubed = simde_mm256_mul_pd(inv_r_force, inv_r_force_sq);
+
+    // Calculate the common force factor
+    FLOP(2*4);
+    const simde__m256d common_force_factor = simde_mm256_mul_pd(G_node_mass_vec,
+                                                                simde_mm256_mul_pd(particle_masses, inv_r_force_cubed));
+    FLOP(3*4);
+    const simde__m256d force_x_cart = simde_mm256_mul_pd(common_force_factor, dx);
+    const simde__m256d force_y_cart = simde_mm256_mul_pd(common_force_factor, dy);
+    const simde__m256d force_z_cart = simde_mm256_mul_pd(common_force_factor, dz);
+
+    // Project Cartesian forces to Polar components using FMA
+    const simde__m256d Fxy_proj = simde_mm256_fmadd_pd(force_y_cart, sin_phi,
+                                                      simde_mm256_mul_pd(force_x_cart, cos_phi));
+
+    const simde__m256d force_r = simde_mm256_fmadd_pd(Fxy_proj, sin_theta,
+                                                     simde_mm256_mul_pd(force_z_cart, cos_theta));
+
+    const simde__m256d force_phi = simde_mm256_fnmadd_pd(force_x_cart, sin_phi,
+                                                        simde_mm256_mul_pd(force_y_cart, cos_phi));
+
+    const simde__m256d force_theta = simde_mm256_fnmadd_pd(force_z_cart, sin_theta,
+                                                           simde_mm256_mul_pd(Fxy_proj, cos_theta));
+
+    // Accumulate Forces
+    FLOP(3*4);
+    *f_r_accum = simde_mm256_blendv_pd(*f_r_accum, simde_mm256_add_pd(*f_r_accum, force_r), mask);
+    *f_phi_accum = simde_mm256_blendv_pd(*f_phi_accum, simde_mm256_add_pd(*f_phi_accum, force_phi), mask);
+    *f_theta_accum = simde_mm256_blendv_pd(*f_theta_accum, simde_mm256_add_pd(*f_theta_accum, force_theta), mask);
+}
+
+
+static void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256d z, simde__m256d m, simde__m256d mask,
+                    simde__m256d *f_x, simde__m256d *f_y, simde__m256d *f_z,
+                    simde__m256d sin_phi, simde__m256d cos_phi, simde__m256d sin_theta, simde__m256d cos_theta){
+
+    if (!node || simde_mm256_movemask_pd(mask) == 0x0) { // No node or no active particles
+        return;
+    }
+    #if DEBUG
+    printf("---------------------------\n");
+    #endif
+
+    simde__m256d distance2 = distance2_packed(node, x, y, z);
+
+    double current_node_size = node_size(node);
+    simde__m256d size2 = simde_mm256_set1_pd(current_node_size * current_node_size);
+
+    FLOP(4);
+    simde__m256d mac_threshold = simde_mm256_mul_pd(simde_mm256_set1_pd(THETA2), distance2);
+    simde__m256d mac_satisfied_mask = simde_mm256_cmp_pd(size2, mac_threshold, SIMDE_CMP_LT_OQ);
+
+    #if DEBUG
+    printf("Node: (%f, %f, %f), mass %f\n", node->com_xcomp, node->com_ycomp, node->com_zcomp, node->mass);
+    print_m256d("size", size2);
+    print_m256d("theta", simde_mm256_set1_pd(THETA2));
+    print_m256d("mac_satisfied_mask:", mac_satisfied_mask);
+    print_m256d("mask", mask);
+    #endif
+
+    simde__m256d interact_with_this_node_mask;
+    if (is_leaf(node)) {
+        // If it's a leaf, all active particles interact with it, regardless of MAC
+        interact_with_this_node_mask = mask;
+    } else {
+        // If internal node, interact only if MAC is satisfied for active particles
+        interact_with_this_node_mask = simde_mm256_and_pd(mask, mac_satisfied_mask);
+    }
+
+    if (simde_mm256_movemask_pd(interact_with_this_node_mask) != 0x0) {
+        #if DEBUG
+        printf("Interacting with current node.\n");
+        print_m256d("interact_with_this_node_mask", interact_with_this_node_mask);
+        #endif
+        polar_force_packed(node, x, y, z, m, interact_with_this_node_mask, f_x, f_y, f_z, sin_phi, cos_phi, sin_theta, cos_theta);
+    }
+    // Determine which particles need to recurse further
+    if (!is_leaf(node)) {
+        // Recurse if particle is active AND MAC was NOT satisfied
+        // mask AND (NOT mac_satisfied_mask)
+        simde__m256d recurse_to_children_mask = simde_mm256_andnot_pd(mac_satisfied_mask, mask);
+        if (simde_mm256_movemask_pd(recurse_to_children_mask) != 0x0) {
+            #if DEBUG
+            printf("Recursing to children.\n");
+            print_m256d("recurse_to_children_mask", recurse_to_children_mask);
+            #endif
+
+            for (int i = 0; i < 8; ++i) {
+                if (node->child[i]) {
+                    recurse(node->child[i], x, y, z, m, recurse_to_children_mask, f_x, f_y, f_z, sin_phi, cos_phi, sin_theta, cos_theta);
+                }
+            }
+        }
+    }
+    return;
+
+}
+
+
+static void traverse_packed(PolarNode *node, int start_body_idx, int n_total_particles_linearized,
+                            double *x_array, double *y_array, double *z_array, double *m_array,
+                            double *f_x, double *f_y, double *f_z,
+                            double *sin_phi_array, double *cos_phi_array,
+                            double *sin_theta_array, double *cos_theta_array){
+    if (!node) return;
+
+    simde__m256d x = simde_mm256_load_pd(&x_array[start_body_idx]);
+    simde__m256d y = simde_mm256_load_pd(&y_array[start_body_idx]);
+    simde__m256d z = simde_mm256_load_pd(&z_array[start_body_idx]);
+    simde__m256d m = simde_mm256_load_pd(&m_array[start_body_idx]);
+
+    simde__m256d f_x_vec = simde_mm256_load_pd(&f_x[start_body_idx]);
+    simde__m256d f_y_vec = simde_mm256_load_pd(&f_y[start_body_idx]);
+    simde__m256d f_z_vec = simde_mm256_load_pd(&f_z[start_body_idx]);
+
+    // Load pre-calculated trigonometric values
+    simde__m256d sin_phi_vec = simde_mm256_load_pd(&sin_phi_array[start_body_idx]);
+    simde__m256d cos_phi_vec = simde_mm256_load_pd(&cos_phi_array[start_body_idx]);
+    simde__m256d sin_theta_vec = simde_mm256_load_pd(&sin_theta_array[start_body_idx]);
+    simde__m256d cos_theta_vec = simde_mm256_load_pd(&cos_theta_array[start_body_idx]);
+
+    // Create initial_active_mask: marks which lanes in the current block correspond to actual particles
+    uint64_t mask_elements_int[BLOCK_SIZE];
+    int particles_in_this_block = n_total_particles_linearized - start_body_idx;
+    for(int k=0; k < BLOCK_SIZE; ++k) {
+        // Ensure we don't go past n_total_particles_linearized for the mask,
+        // and also don't try to process more than BLOCK_SIZE lanes.
+        mask_elements_int[k] = (k < particles_in_this_block && k < BLOCK_SIZE) ? UINT64_MAX : 0;
+    }
+    simde__m256d initial_active_mask = simde_mm256_castsi256_pd(simde_mm256_load_si256((simde__m256i*)mask_elements_int));
+
+    recurse(node, x, y, z, m, initial_active_mask, &f_x_vec, &f_y_vec, &f_z_vec,
+            sin_phi_vec, cos_phi_vec, sin_theta_vec, cos_theta_vec);
+
+    // Store accumulated forces back to the arrays
+    simde_mm256_store_pd(&f_x[start_body_idx], f_x_vec);
+    simde_mm256_store_pd(&f_y[start_body_idx], f_y_vec);
+    simde_mm256_store_pd(&f_z[start_body_idx], f_z_vec);
+}
+
+
+void calculate_forces_v6(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
+    // Initialize the arena
+    size_t arena_size = n_bodies * sizeof(PolarNode) * 4;
+    Arena arena;
+    arena_init(&arena, arena_size);
+
+    // Allocate root node
+    PolarNode *root = new_pnode_arena(&arena);
+
+    FLOP(2);
+    root->r_min = 0.0; root->r_max = sqrt(3.0);
+    root->t_min = 0.0; root->t_max = 2*PI;
+    root->p_min = 0.0; root->p_max = PI;
+
+    // build the tree
+    for (int i = 0; i < n_bodies; ++i) {
+        #ifdef DEBUG
+            // printf("Inserting body %d, x:%f, y:%f, z:%f\n", i, bodies[i].x, bodies[i].y, bodies[i].z);
+        #endif
+        polar_insert_arena(&arena, root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m, i);
+    }
+
+    // linearize the tree
+    // round up to the nearest multiple of BLOCK_SIZE
+    size_t array_size = ((n_bodies + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE * sizeof(double);
+    double *x_array = (double *)aligned_alloc(32, array_size);
+    double *y_array = (double *)aligned_alloc(32, array_size);
+    double *z_array = (double *)aligned_alloc(32, array_size);
+    double *m_array = (double *)aligned_alloc(32, array_size);
+    int *index_array = (int *)malloc(sizeof(int) * n_bodies);
+
+    if (!x_array || !y_array || !z_array || !m_array || !index_array) {
+        fprintf(stderr, "Failed to allocate memory for linearized arrays.\n");
+        arena_free(&arena);
+        exit(EXIT_FAILURE);
+    }
+
+    int count = linearize_tree(root, x_array, y_array, z_array, m_array, index_array);
+
+    #if DEBUG
+    printf("count: %d\n", count);
+    // print the linearized arrays
+    for (int i = 0; i < count; ++i) {
+        printf("Body %d: (%f, %f, %f), mass %f, original index %d\n", i, x_array[i], y_array[i], z_array[i], m_array[i], index_array[i]);
+    }
+    #endif
+
+    // Pre-calculate trigonometric factors for each particle
+    double *sin_phi_array = (double *)aligned_alloc(32, array_size);
+    double *cos_phi_array = (double *)aligned_alloc(32, array_size);
+    double *sin_theta_array = (double *)aligned_alloc(32, array_size);
+    double *cos_theta_array = (double *)aligned_alloc(32, array_size);
+
+    const simde__m256d eps = simde_mm256_set1_pd(1e-9);
+    const simde__m256d one = simde_mm256_set1_pd(1.0);
+
+    int i = 0;
+    for (; i < count - BLOCK_SIZE*PRECOMPUTE_UNROLL_FACTOR; i += BLOCK_SIZE*PRECOMPUTE_UNROLL_FACTOR) {
+        // Load all vectors first to maximize memory bandwidth
+            #define X(offset) LOAD_VECTORS(offset)
+            UNROLL_LIST
+            #undef X
+
+            // Compute r_squared for all iterations (interleaved for ILP)
+            #define X(offset) COMPUTE_R_SQUARED(offset)
+            UNROLL_LIST
+            #undef X
+
+            // Compute square roots (high latency operations)
+            #define X(offset) COMPUTE_SQRT(offset)
+            UNROLL_LIST
+            #undef X
+
+            // Compute inverses (high latency operations)
+            #define X(offset) COMPUTE_INVERSE(offset)
+            UNROLL_LIST
+            #undef X
+
+            // Compute trig functions (dependent on inverses)
+            #define X(offset) COMPUTE_TRIG(offset)
+            UNROLL_LIST
+            #undef X
+
+            // Store all results
+            #define X(offset) STORE_RESULTS(offset)
+            UNROLL_LIST
+            #undef X
+    }
+
+    for (; i < count; i+=BLOCK_SIZE){
+        LOAD_VECTORS(0)
+        COMPUTE_R_SQUARED(0)
+        COMPUTE_SQRT(0)
+        COMPUTE_INVERSE(0)
+        COMPUTE_TRIG(0)
+        STORE_RESULTS(0)
+    }
+
+    // Temporary arrays for force calculation
+    double *temp_fr = (double *)aligned_calloc(32, array_size);
+    double *temp_fphi = (double *)aligned_calloc(32, array_size);
+    double *temp_ftheta = (double *)aligned_calloc(32, array_size);
+
+    // calculate forces using the tree
+    for (int i = 0; i < count; i+=BLOCK_SIZE) {
+        traverse_packed(root, i, count,
+                        x_array, y_array, z_array, m_array,
+                        temp_fr, temp_fphi, temp_ftheta,
+                        sin_phi_array, cos_phi_array, sin_theta_array, cos_theta_array);
+    }
+
+    if (count > 0) {
+        for (int i = 0; i < count; i++) {
+            int original_idx = index_array[i];
+            if (original_idx >= 0 && original_idx < n_bodies) { // Bounds check
+                fr[original_idx] = temp_fr[i];
+                fphi[original_idx] = temp_fphi[i];
+                ftheta[original_idx] = temp_ftheta[i];
+            } else {
+                 fprintf(stderr, "Warning: Invalid original_idx %d from index_array[%d] during reordering.\n", original_idx, i);
+            }
+        }
+    }
+
+
+    #if DEBUG
+    printf("Final forces (first 10, original order):\n");
+    for (int i = 0; i < 10 && i < n_bodies; i++) {
+        printf("Body %d: fr: %.10e, fphi: %.10e, ftheta: %.10e\n", i, fr[i], fphi[i], ftheta[i]);
+
+    }
+    #endif
+
+    arena_free(&arena);
+
+    free(x_array);
+    free(y_array);
+    free(z_array);
+    free(m_array);
+    free(index_array);
+    free(sin_phi_array);
+    free(cos_phi_array);
+    free(sin_theta_array);
+    free(cos_theta_array);
+    free(temp_fr);
+    free(temp_fphi);
+    free(temp_ftheta);
+}
