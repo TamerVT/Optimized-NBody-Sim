@@ -20,6 +20,9 @@
 #define DEBUG 0
 #define THETA2 0.25
 
+#define BLOCK_SIZE 4      //should be multiple of 4 (or vector size of platform)
+#define PRECOMPUTE_UNROLL_FACTOR 4 // Unroll factor for precomputation of sin/cos values
+
 #define LOAD_VECTORS(offset) \
     const simde__m256d x_##offset = simde_mm256_load_pd(&x_array[i + (offset)]); \
     const simde__m256d y_##offset = simde_mm256_load_pd(&y_array[i + (offset)]); \
@@ -52,29 +55,26 @@
 #if PRECOMPUTE_UNROLL_FACTOR == 4
     #define UNROLL_LIST \
         X(0) \
-        X(1) \
-        X(2) \
-        X(3)
+        X(4) \
+        X(8) \
+        X(12)
 #elif PRECOMPUTE_UNROLL_FACTOR == 8
     #define UNROLL_LIST \
         X(0) \
-        X(1) \
-        X(2) \
-        X(3) \
         X(4) \
-        X(5) \
-        X(6) \
-        X(7)
+        X(8) \
+        X(12) \
+        X(16) \
+        X(20) \
+        X(24) \
+        X(28)
 #elif PRECOMPUTE_UNROLL_FACTOR == 2
     #define UNROLL_LIST \
         X(0) \
-        X(1)
+        X(4)
 #else
     #define UNROLL_LIST \
-        X(0) \
-        X(1) \
-        X(2) \
-        X(3)
+        X(0)
 #endif
 
 
@@ -239,9 +239,6 @@ static void print_m256d(const char* name, simde__m256d vec) {
            name, data[0], data[1], data[2], data[3]);
 }
 #endif
-
-#define BLOCK_SIZE 8      //should be multiple of 4 (or vector size of platform)
-#define PRECOMPUTE_UNROLL_FACTOR 1 // Unroll factor for precomputation of sin/cos values
 
 static bool is_leaf(PolarNode *node) {
     return node->child[0] == NULL && node->child[1] == NULL && node->child[2] == NULL && node->child[3] == NULL &&
@@ -548,7 +545,7 @@ void calculate_forces_v5(const Body_cartesian *bodies, int n_bodies, double *fr,
     const simde__m256d one = simde_mm256_set1_pd(1.0);
 
     int i = 0;
-    for (; i < count; i += BLOCK_SIZE*PRECOMPUTE_UNROLL_FACTOR) {
+    for (; i < count - BLOCK_SIZE*PRECOMPUTE_UNROLL_FACTOR; i += BLOCK_SIZE*PRECOMPUTE_UNROLL_FACTOR) {
         // Load all vectors first to maximize memory bandwidth
             #define X(offset) LOAD_VECTORS(offset)
             UNROLL_LIST
