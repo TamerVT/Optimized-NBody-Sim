@@ -285,11 +285,11 @@ void calculate_forces_v1(const Body_cartesian *bodies, int n_bodies, double *fr,
     }
 
     // linearize the tree
-    double *x_array = (double *)malloc(sizeof(double) * n_bodies);
-    double *y_array = (double *)malloc(sizeof(double) * n_bodies);
-    double *z_array = (double *)malloc(sizeof(double) * n_bodies);
-    double *m_array = (double *)malloc(sizeof(double) * n_bodies);
-    int *index_array = (int *)malloc(sizeof(int) * n_bodies);
+    double *x_array = calloc(n_bodies, sizeof(double));
+    double *y_array = calloc(n_bodies, sizeof(double));
+    double *z_array = calloc(n_bodies, sizeof(double));
+    double *m_array = calloc(n_bodies, sizeof(double));
+    int *index_array = calloc(n_bodies, sizeof(int)); 
 
     int count = linearize_tree(root, x_array, y_array, z_array, m_array, index_array);
 
@@ -302,9 +302,9 @@ void calculate_forces_v1(const Body_cartesian *bodies, int n_bodies, double *fr,
     #endif
 
     // Temporary arrays for force calculation
-    double *temp_fr = malloc(sizeof(double) * n_bodies);
-    double *temp_fphi = malloc(sizeof(double) * n_bodies);
-    double *temp_ftheta = malloc(sizeof(double) * n_bodies);
+    double *temp_fr = calloc(n_bodies, sizeof(double));
+    double *temp_fphi = calloc(n_bodies, sizeof(double));
+    double *temp_ftheta = calloc(n_bodies, sizeof(double));
 
     // calculate forces using the tree
     for (int i = 0; i < count; i+=BLOCK_SIZE) {
