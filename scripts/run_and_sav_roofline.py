@@ -16,23 +16,23 @@ RE_CYCLES = re.compile(r"Cycles:\s*(\d+)")
 RE_INSTR = re.compile(r"Instructions:\s*(\d+)")
 
 def run_test(n, implementation):
-    # cmd = [EXECUTABLE_FLOP] + COMMON_ARGS + ["-n", str(n)]
-    # proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    # out = proc.stdout + proc.stderr
+    cmd = [EXECUTABLE_FLOP] + COMMON_ARGS + ["-n", str(n)]
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    out = proc.stdout + proc.stderr
 
-    # flops = cycles = instr = None
+    flops = cycles = instr = None
 
-    # m = RE_FLOPS.search(out)
-    # if m:
-    #     flops = float(m.group(1))
+    m = RE_FLOPS.search(out)
+    if m:
+        flops = float(m.group(1))
 
-    # m = RE_BYTES.search(out)
-    # if m:
-    #     bytes_count = float(m.group(1))
+    m = RE_BYTES.search(out)
+    if m:
+        bytes_count = float(m.group(1))
 
 
-    # if flops is None or bytes is None:
-    #     raise RuntimeError(f"Failed to parse output for n={n}\nOutput was:\n{out}")
+    if flops is None or bytes is None:
+        raise RuntimeError(f"Failed to parse output for n={n}\nOutput was:\n{out}")
     
     cmd = [EXECUTABLE] + COMMON_ARGS + ["-n", str(n)] + ["-i", implementation]
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
