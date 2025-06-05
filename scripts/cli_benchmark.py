@@ -9,6 +9,8 @@ import subprocess
 import re
 import argparse
 import sys
+import csv
+import os
 from typing import List, Optional
 from dataclasses import dataclass
 import statistics
@@ -35,6 +37,7 @@ class BenchmarkRunner:
 
     def run_single_benchmark(self, n_bodies: int, iterations: int,
                            implementation: str = "base",
+                           file_path: Optional[str] = None,
                            extra_args: Optional[List[str]] = None) -> Optional[BenchmarkResult]:
         """Run a single benchmark configuration"""
         cmd = []
@@ -43,10 +46,15 @@ class BenchmarkRunner:
 
         cmd.extend([
             self.binary_path,
-            '-r',
             '-n', str(n_bodies),
             '--iterations', str(iterations)
         ])
+
+        # Add file or random flag
+        if file_path:
+            cmd.extend(['-f', file_path])
+        else:
+            cmd.append('-r')
 
         # Add implementation flag if not default
         if implementation != "base":
@@ -291,9 +299,62 @@ def print_implementation_summary(results: List[BenchmarkResult]):
                 print("  → Same performance on average")
             print()
 
+def extract_binary_suffix(binary_path: str) -> str:
+    """Extract suffix from binary filename (e.g., 'PolarBarnesHut_opt' -> 'opt')"""
+    filename = os.path.basename(binary_path)
+    # Remove extension if present
+    filename = os.path.splitext(filename)[0]
+    # Split by underscore and take the last part, or use 'base' if no underscore
+    parts = filename.split('_')
+    if len(parts) > 1:
+        return parts[-1]
+    else:
+        return 'base'
+
+def write_results_to_csv(results: List[BenchmarkResult], binary_path: str, csv_path: str, overwrite: bool = False):
+    """Write benchmark results to CSV file"""
+    if not results:
+        print("No results to write to CSV")
+        return
+
+    binary_suffix = extract_binary_suffix(binary_path)
+    
+    # Check if file exists to determine if we need to write header
+    file_exists = os.path.exists(csv_path)
+    mode = 'w' if overwrite else 'a'
+    
+    with open(csv_path, mode, newline='') as csvfile:
+        fieldnames = [
+            'binary_suffix', 'n_bodies', 'iterations', 'implementation',
+            'avg_cycles', 'std_cycles', 'avg_instructions', 'std_instructions',
+            'ipc', 'avg_flops'
+        ]
+        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+        
+        # Write header if overwriting or if file didn't exist
+        if overwrite or not file_exists:
+            writer.writeheader()
+        for result in results:
+            ipc = result.avg_instructions / result.avg_cycles if result.avg_cycles > 0 else 0
+            writer.writerow({
+                'binary_suffix': binary_suffix,
+                'n_bodies': result.n_bodies,
+                'iterations': result.iterations,
+                'implementation': result.implementation,
+                'avg_cycles': result.avg_cycles,
+                'std_cycles': result.std_cycles,
+                'avg_instructions': result.avg_instructions,
+                'std_instructions': result.std_instructions,
+                'ipc': ipc,
+                'avg_flops': result.avg_flops if result.avg_flops is not None else ''
+            })
+    
+    print(f"Results written to {csv_path}")
+
 def main():
     parser = argparse.ArgumentParser(description='Benchmark PolarBarnesHut binary with implementation comparison')
     parser.add_argument('binary', help='Path to the binary to benchmark')
+    parser.add_argument('--file', help='Path to file containing bodies')
     parser.add_argument('--no-sudo', action='store_true', help='Don\'t use sudo')
     parser.add_argument('--iterations', type=int, default=1, help='Number of iterations per test')
     parser.add_argument('--bodies', type=int, nargs='+',
@@ -303,6 +364,8 @@ def main():
                        default=["base", "blocked_traversal"],
                        help='List of implementations to test (use "base" for no -i flag)')
     parser.add_argument('--extra-args', nargs='*', help='Extra arguments to pass to binary')
+    parser.add_argument('--csv', help='Write results to CSV file (provide filename)')
+    parser.add_argument('--csv-overwrite', action='store_true', help='Overwrite CSV file instead of appending')
 
     args = parser.parse_args()
 
@@ -314,6 +377,10 @@ def main():
     print(f"  Iterations: {args.iterations}")
     print(f"  Body counts: {args.bodies}")
     print(f"  Implementations: {args.implementations}")
+    if args.file:
+        print(f"  Input file: {args.file}")
+    else:
+        print("  Using random bodies")
     if args.extra_args:
         print(f"  Extra arguments: {' '.join(args.extra_args)}")
     print()
@@ -326,7 +393,8 @@ def main():
             current_run += 1
             print(f"\n[{current_run}/{total_runs}] Benchmarking {n_bodies:,} bodies with {impl}...")
 
-            result = runner.run_single_benchmark(n_bodies, args.iterations, impl, args.extra_args)
+            result = runner.run_single_benchmark(n_bodies, args.iterations, impl,
+                                               args.file, args.extra_args)
             if result:
                 results.append(result)
                 print(f"  Avg cycles: {format_number(result.avg_cycles)} (±{result.std_cycles/result.avg_cycles*100:.1f}%)")
@@ -339,6 +407,10 @@ def main():
     if results:
         print_results_table(results)
         print_implementation_summary(results)
+        
+        # Write to CSV if requested
+        if args.csv:
+            write_results_to_csv(results, args.binary, args.csv, args.csv_overwrite)
     else:
         print("No successful benchmark runs!")
         sys.exit(1)
