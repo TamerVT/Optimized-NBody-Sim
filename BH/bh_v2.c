@@ -67,10 +67,12 @@ static simde__m256d distance2_packed(PolarNode *node, simde__m256d x, simde__m25
     simde__m256d node_y = simde_mm256_set1_pd(node->com_ycomp);
     simde__m256d node_z = simde_mm256_set1_pd(node->com_zcomp);
 
+    FLOP(4*3);
     const simde__m256d dx = simde_mm256_sub_pd(node_x, x);
     const simde__m256d dy = simde_mm256_sub_pd(node_y, y);
     const simde__m256d dz = simde_mm256_sub_pd(node_z, z);
 
+    FLOP(4*1 + 4*2 + 4*2);
     simde__m256d r_sq_geom = simde_mm256_mul_pd(dx, dx);
     r_sq_geom = simde_mm256_fmadd_pd(dy, dy, r_sq_geom);
     r_sq_geom = simde_mm256_fmadd_pd(dz, dz, r_sq_geom);
@@ -86,10 +88,11 @@ static double node_size(PolarNode *n) {
     double dphi_arc = n->r_max * (n->p_max - n->p_min);
 
     double max_sin_phi_in_cell;
-    FLOP(5);
+    FLOP(2);
     if (n->p_min <= PI / 2.0 && n->p_max >= PI / 2.0) {
         max_sin_phi_in_cell = 1.0;
     } else {
+        FLOP(2*30 + 1);
         max_sin_phi_in_cell = fmax(sin(n->p_min), sin(n->p_max));
     }
 
@@ -105,7 +108,7 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
                                   simde__m256d *f_r_accum, simde__m256d *f_phi_accum, simde__m256d *f_theta_accum) {
 
     double node_mass_scalar = node->mass;
-    FLOP(1);
+    
     if (node_mass_scalar == 0.0) return;
 
     // Setup Constants
@@ -130,11 +133,12 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
     r_sq_geom = simde_mm256_fmadd_pd(dy, dy, r_sq_geom);
     r_sq_geom = simde_mm256_fmadd_pd(dz, dz, r_sq_geom);
 
-    FLOP(3*4);
+    FLOP(4*1 + 4*1);
     const simde__m256d r_sq_force = simde_mm256_add_pd(r_sq_geom, eps);
     const simde__m256d inv_r_force_sq = simde_mm256_div_pd(one, r_sq_force);
-    FLOP(4*30); //TODO: sqrt FLOP count
+    FLOP(4*12);
     const simde__m256d inv_r_force = simde_mm256_sqrt_pd(inv_r_force_sq);
+    FLOP(4*1);
     const simde__m256d inv_r_force_cubed = simde_mm256_mul_pd(inv_r_force, inv_r_force_sq);
 
     // Calculate the common force factor
@@ -151,7 +155,7 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
     const simde__m256d r_xy_sq_angle = simde_mm256_fmadd_pd(y, y, simde_mm256_fmadd_pd(x, x, eps));
     const simde__m256d r1_sq_angle = simde_mm256_fmadd_pd(z, z, r_xy_sq_angle);
 
-    FLOP(2*30);
+    FLOP(2*4*12);
     const simde__m256d r_xy_angle = simde_mm256_sqrt_pd(r_xy_sq_angle);
     const simde__m256d r1_angle = simde_mm256_sqrt_pd(r1_sq_angle);
 
@@ -200,10 +204,12 @@ static void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256
     simde__m256d distance2 = distance2_packed(node, x, y, z);
 
     double current_node_size = node_size(node);
+    FLOP(1);
     simde__m256d size2 = simde_mm256_set1_pd(current_node_size * current_node_size);
 
     FLOP(4);
     simde__m256d mac_threshold = simde_mm256_mul_pd(simde_mm256_set1_pd(THETA2), distance2);
+    FLOP(4);
     simde__m256d mac_satisfied_mask = simde_mm256_cmp_pd(size2, mac_threshold, SIMDE_CMP_LT_OQ);
 
     #if DEBUG
@@ -288,7 +294,7 @@ static void traverse_packed(PolarNode *node, int start_body_idx, int n_total_par
 void calculate_forces_v2(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
     PolarNode *root = new_pnode();
 
-    FLOP(2);
+    FLOP(12 + 1);
     root->r_min = 0.0; root->r_max = sqrt(3.0);
     root->t_min = 0.0; root->t_max = 2*PI;
     root->p_min = 0.0; root->p_max = PI;

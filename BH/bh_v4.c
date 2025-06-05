@@ -72,16 +72,17 @@ static void* aligned_calloc(size_t alignment, size_t size) {
 
 static int quadrant_polar(const PolarNode *n, double xcomp, double ycomp, double zcomp) {
     // only addition and multiplications
-    FLOP(18);
-
+    FLOP(2 + 2 + 1 + 1);
     FLOP(12);
     double r = sqrt(xcomp*xcomp + ycomp*ycomp + zcomp*zcomp) + 1e-9;
     FLOP(40);
     double theta = atan2(ycomp, xcomp);
-    FLOP(40);
+    FLOP(1 + 40);
     double phi = acos(zcomp/r);
+    FLOP(1);
     if (theta < 0) theta += 2*PI;
 
+    FLOP(3*2);
     double r_mid = 0.5*(n->r_min + n->r_max);
     double t_mid = 0.5*(n->t_min + n->t_max);
     double p_mid = 0.5*(n->p_min + n->p_max);
@@ -89,6 +90,7 @@ static int quadrant_polar(const PolarNode *n, double xcomp, double ycomp, double
     int ri = (r >= r_mid);
     int ti = (theta >= t_mid);
     int pi = (phi >= p_mid);
+    FLOP(3);
     return ri*4 + ti*2 + pi;
 }
 
@@ -97,7 +99,7 @@ static void quad_polar_bbox(const PolarNode *n, int q,
                             double *tmin, double *tmax,
                             double *pmin, double *pmax)
 {
-    FLOP(6);
+    FLOP(3*2);
     double r_mid = 0.5*(n->r_min + n->r_max);
     double t_mid = 0.5*(n->t_min + n->t_max);
     double p_mid = 0.5*(n->p_min + n->p_max);
@@ -114,7 +116,7 @@ static void quad_polar_bbox(const PolarNode *n, int q,
 
 static void polar_insert_arena(Arena *arena, PolarNode *root, double xcomp, double ycomp, double zcomp, double m, int body_idx)
 {
-    FLOP(0);
+    FLOP(1);
     if (root->mass == 0.0) {                       /* empty cell → store body      */
         root->mass = m;
         root->com_xcomp = xcomp;
@@ -164,7 +166,9 @@ static void polar_insert_arena(Arena *arena, PolarNode *root, double xcomp, doub
     }
     polar_insert_arena(arena, root->child[q], xcomp, ycomp, zcomp, m, body_idx);
 
+    FLOP(1);
     double M = root->mass + m;
+    FLOP(3 * 4);
     root->com_xcomp = (root->com_xcomp*root->mass + xcomp*m) / M;
     root->com_ycomp = (root->com_ycomp*root->mass + ycomp*m) / M;
     root->com_zcomp = (root->com_zcomp*root->mass + zcomp*m) / M;
@@ -221,10 +225,12 @@ static simde__m256d distance2_packed(PolarNode *node, simde__m256d x, simde__m25
     simde__m256d node_y = simde_mm256_set1_pd(node->com_ycomp);
     simde__m256d node_z = simde_mm256_set1_pd(node->com_zcomp);
 
+    FLOP(4*3);
     const simde__m256d dx = simde_mm256_sub_pd(node_x, x);
     const simde__m256d dy = simde_mm256_sub_pd(node_y, y);
     const simde__m256d dz = simde_mm256_sub_pd(node_z, z);
 
+    FLOP(4*1 + 4*2 + 4*2);
     simde__m256d r_sq_geom = simde_mm256_mul_pd(dx, dx);
     r_sq_geom = simde_mm256_fmadd_pd(dy, dy, r_sq_geom);
     r_sq_geom = simde_mm256_fmadd_pd(dz, dz, r_sq_geom);
@@ -240,10 +246,11 @@ static double node_size(PolarNode *n) {
     double dphi_arc = n->r_max * (n->p_max - n->p_min);
 
     double max_sin_phi_in_cell;
-    FLOP(5);
+    FLOP(2);
     if (n->p_min <= PI / 2.0 && n->p_max >= PI / 2.0) {
         max_sin_phi_in_cell = 1.0;
     } else {
+        FLOP(2*30 + 1);
         max_sin_phi_in_cell = fmax(sin(n->p_min), sin(n->p_max));
     }
 
@@ -265,6 +272,7 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
     if (node_mass_scalar == 0.0) return;
 
     // Setup Constants
+    FLOP(1);
     // Pre-multiply G * node_mass as scalars before broadcasting.
     const simde__m256d G_node_mass_vec = simde_mm256_set1_pd(G * node_mass_scalar);
 
@@ -286,11 +294,12 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
     r_sq_geom = simde_mm256_fmadd_pd(dy, dy, r_sq_geom);
     r_sq_geom = simde_mm256_fmadd_pd(dz, dz, r_sq_geom);
 
-    FLOP(3*4);
+    FLOP(4*1 + 4*1);
     const simde__m256d r_sq_force = simde_mm256_add_pd(r_sq_geom, eps);
     const simde__m256d inv_r_force_sq = simde_mm256_div_pd(one, r_sq_force);
-    FLOP(4*30); //TODO: sqrt FLOP count
+    FLOP(4*12);
     const simde__m256d inv_r_force = simde_mm256_sqrt_pd(inv_r_force_sq);
+    FLOP(4*1);
     const simde__m256d inv_r_force_cubed = simde_mm256_mul_pd(inv_r_force, inv_r_force_sq);
 
     // Calculate the common force factor
@@ -303,6 +312,7 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
     const simde__m256d force_z_cart = simde_mm256_mul_pd(common_force_factor, dz);
 
     // Project Cartesian forces to Polar components using FMA
+    FLOP(4*(2+1 + 2+1 + 2+1 + 2+1));
     const simde__m256d Fxy_proj = simde_mm256_fmadd_pd(force_y_cart, sin_phi,
                                                       simde_mm256_mul_pd(force_x_cart, cos_phi));
 
@@ -337,10 +347,12 @@ static void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256
     simde__m256d distance2 = distance2_packed(node, x, y, z);
 
     double current_node_size = node_size(node);
+    FLOP(1);
     simde__m256d size2 = simde_mm256_set1_pd(current_node_size * current_node_size);
 
     FLOP(4);
     simde__m256d mac_threshold = simde_mm256_mul_pd(simde_mm256_set1_pd(THETA2), distance2);
+    FLOP(4);
     simde__m256d mac_satisfied_mask = simde_mm256_cmp_pd(size2, mac_threshold, SIMDE_CMP_LT_OQ);
 
     #if DEBUG
@@ -441,7 +453,7 @@ void calculate_forces_v4(const Body_cartesian *bodies, int n_bodies, double *fr,
     // Allocate root node
     PolarNode *root = new_pnode_arena(&arena);
 
-    FLOP(2);
+    FLOP(12 + 1);
     root->r_min = 0.0; root->r_max = sqrt(3.0);
     root->t_min = 0.0; root->t_max = 2*PI;
     root->p_min = 0.0; root->p_max = PI;
@@ -493,15 +505,19 @@ void calculate_forces_v4(const Body_cartesian *bodies, int n_bodies, double *fr,
         const simde__m256d y = simde_mm256_load_pd(&y_array[i]);
         const simde__m256d z = simde_mm256_load_pd(&z_array[i]);
 
+        FLOP(3*4*2);
         const simde__m256d r_xy_sq_angle = simde_mm256_fmadd_pd(y, y, simde_mm256_fmadd_pd(x, x, eps));
         const simde__m256d r1_sq_angle = simde_mm256_fmadd_pd(z, z, r_xy_sq_angle);
 
+        FLOP(2 * 4*12);
         const simde__m256d r_xy_angle = simde_mm256_sqrt_pd(r_xy_sq_angle);
         const simde__m256d r1_angle = simde_mm256_sqrt_pd(r1_sq_angle);
 
+        FLOP(2 * 4*1);
         const simde__m256d inv_r_xy_angle = simde_mm256_div_pd(one, r_xy_angle);
         const simde__m256d inv_r1_angle = simde_mm256_div_pd(one, r1_angle);
 
+        FLOP(4 * 4*1);
         const simde__m256d cos_phi = simde_mm256_mul_pd(x, inv_r_xy_angle);
         const simde__m256d sin_phi = simde_mm256_mul_pd(y, inv_r_xy_angle);
         const simde__m256d cos_theta = simde_mm256_mul_pd(z, inv_r1_angle);

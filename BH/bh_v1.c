@@ -67,10 +67,12 @@ static simde__m256d distance2_packed(PolarNode *node, simde__m256d x, simde__m25
     simde__m256d node_y = simde_mm256_set1_pd(node->com_ycomp);
     simde__m256d node_z = simde_mm256_set1_pd(node->com_zcomp);
 
+    FLOP(3*4);
     const simde__m256d dx = simde_mm256_sub_pd(node_x, x);
     const simde__m256d dy = simde_mm256_sub_pd(node_y, y);
     const simde__m256d dz = simde_mm256_sub_pd(node_z, z);
 
+    FLOP(4 * (1 + 4));
     simde__m256d r_sq_geom = simde_mm256_mul_pd(dx, dx);
     r_sq_geom = simde_mm256_fmadd_pd(dy, dy, r_sq_geom);
     r_sq_geom = simde_mm256_fmadd_pd(dz, dz, r_sq_geom);
@@ -86,10 +88,11 @@ static double node_size(PolarNode *n) {
     double dphi_arc = n->r_max * (n->p_max - n->p_min);
 
     double max_sin_phi_in_cell;
-    FLOP(5);
+    FLOP(2);
     if (n->p_min <= PI / 2.0 && n->p_max >= PI / 2.0) {
         max_sin_phi_in_cell = 1.0;
     } else {
+        FLOP(2*30 + 1);
         max_sin_phi_in_cell = fmax(sin(n->p_min), sin(n->p_max));
     }
 
@@ -107,7 +110,7 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
     // are assumed to be accumulators for the polar components F_r, F_phi, and F_theta.
 
     double node_mass = node->mass;
-    FLOP(1);
+    
     if (node_mass == 0.0) return;
     if (simde_mm256_movemask_pd(mask) == 0) return; // No particles to interact with
 
@@ -117,37 +120,48 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
 
     simde__m256d distance = distance2_packed(node, x, y, z);
     // Add softening to prevent division by zero for close particles.
+    FLOP(4*1);
+    FLOP(4*12);
     distance = simde_mm256_add_pd(distance, simde_mm256_set1_pd(1e-18));
     distance = simde_mm256_sqrt_pd(distance);
 
+    FLOP(4*1);
     simde__m256d inv_dist = simde_mm256_div_pd(simde_mm256_set1_pd(1.0), distance);
 
     // dx is the vector from node to particle (particle - node).
+    FLOP(4*3);
     simde__m256d dx = simde_mm256_sub_pd(x, simde_mm256_set1_pd(node_x));
     simde__m256d dy = simde_mm256_sub_pd(y, simde_mm256_set1_pd(node_y));
     simde__m256d dz = simde_mm256_sub_pd(z, simde_mm256_set1_pd(node_z));
 
     //Gravitational Force Calculation
+    FLOP(4*4);
     simde__m256d inv_dist_sq = simde_mm256_mul_pd(inv_dist, inv_dist);
     simde__m256d inv_dist_cubed = simde_mm256_mul_pd(inv_dist_sq, inv_dist);
     simde__m256d G_M_m = simde_mm256_mul_pd(m, simde_mm256_set1_pd(G * node_mass));
     simde__m256d scalar_factor = simde_mm256_mul_pd(G_M_m, inv_dist_cubed);
 
     // Cartesian force components: F_cartesian = S * (-dx, -dy, -dz)
+    FLOP(4*6);
     simde__m256d Fx = simde_mm256_mul_pd(scalar_factor, simde_mm256_sub_pd(simde_mm256_setzero_pd(), dx));
     simde__m256d Fy = simde_mm256_mul_pd(scalar_factor, simde_mm256_sub_pd(simde_mm256_setzero_pd(), dy));
     simde__m256d Fz = simde_mm256_mul_pd(scalar_factor, simde_mm256_sub_pd(simde_mm256_setzero_pd(), dz));
 
+    FLOP(4*5);
     simde__m256d r1_sq = simde_mm256_fmadd_pd(z, z, simde_mm256_fmadd_pd(y, y, simde_mm256_mul_pd(x, x)));
     // Soften r1 for acos and division, use r1_sq to preserve sign before sqrt for atan2
+    FLOP(4*1 + 4*12);
     simde__m256d r1 = simde_mm256_sqrt_pd(simde_mm256_add_pd(r1_sq, simde_mm256_set1_pd(1e-20)));
 
+    FLOP(4*40);
     simde__m256d phi1 = simde_mm256_atan2_pd(y, x);
 
+    FLOP(4*3 + 4*40);
     simde__m256d z_div_r1 = simde_mm256_div_pd(z, r1);
     z_div_r1 = simde_mm256_max_pd(simde_mm256_set1_pd(-1.0), simde_mm256_min_pd(simde_mm256_set1_pd(1.0), z_div_r1));
     simde__m256d theta1 = simde_mm256_acos_pd(z_div_r1);
 
+    FLOP(4*4*30);
     simde__m256d sin_t1 = simde_mm256_sin_pd(theta1);
     simde__m256d cos_t1 = simde_mm256_cos_pd(theta1);
     simde__m256d sin_p1 = simde_mm256_sin_pd(phi1);
@@ -158,13 +172,16 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
     // F_theta =  Fx*cos(t)cos(p) + Fy*cos(t)sin(p) - Fz*sin(t)
     // F_phi   = -Fx*sin(p) + Fy*cos(p)
 
+    FLOP(4*3);
     simde__m256d Fx_cp_plus_Fy_sp = simde_mm256_add_pd(simde_mm256_mul_pd(Fx, cos_p1), simde_mm256_mul_pd(Fy, sin_p1));
 
+    FLOP(4*11);
     simde__m256d Fr = simde_mm256_add_pd(simde_mm256_mul_pd(Fx_cp_plus_Fy_sp, sin_t1), simde_mm256_mul_pd(Fz, cos_t1));
     simde__m256d Ftheta = simde_mm256_add_pd(simde_mm256_mul_pd(Fx_cp_plus_Fy_sp, cos_t1), simde_mm256_mul_pd(Fz, simde_mm256_sub_pd(simde_mm256_setzero_pd(), sin_t1)));
     simde__m256d Fphi = simde_mm256_add_pd(simde_mm256_mul_pd(simde_mm256_sub_pd(simde_mm256_setzero_pd(), Fx), sin_p1), simde_mm256_mul_pd(Fy, cos_p1));
 
     // Add polar forces to the respective accumulators
+    FLOP(4*3);
     simde__m256d f_r_new = simde_mm256_add_pd(*f_x, Fr);
     simde__m256d f_phi_new = simde_mm256_add_pd(*f_y, Fphi);
     simde__m256d f_theta_new = simde_mm256_add_pd(*f_z, Ftheta);
@@ -271,7 +288,7 @@ static void traverse_packed(PolarNode *node, int start_body_idx, int n_total_par
 
 void calculate_forces_v1(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
     PolarNode *root = new_pnode();
-    FLOP(2);
+    FLOP(13);
     root->r_min = 0.0; root->r_max = sqrt(3.0);
     root->t_min = 0.0; root->t_max = 2*PI;
     root->p_min = 0.0; root->p_max = PI;
