@@ -27,6 +27,7 @@ set(SOURCES
     bh_v7.c
     bh_v8.c
     flop_counter.c
+    byte_counter.c
     argparse/argparse.c
     ExactForces3d.c
     brute_wrapper.c
