@@ -152,18 +152,18 @@ def print_results_table(results: List[BenchmarkResult]):
     for body_count in results_by_bodies:
         results_by_bodies[body_count].sort(key=lambda x: x.implementation)
 
-    print("\n" + "="*120)
+    print("\n" + "="*130)
     print("BENCHMARK RESULTS BY IMPLEMENTATION")
-    print("="*120)
+    print("="*130)
 
     for n_bodies in sorted(results_by_bodies.keys()):
         body_results = results_by_bodies[n_bodies]
 
         print(f"\n{n_bodies:,} BODIES:")
-        print("-" * 100)
+        print("-" * 110)
 
-        # Table headers
-        headers = ['Implementation', 'Avg Cycles', 'Cycle Δ%', 'Avg Instructions', 'Instr Δ%', 'IPC', 'Avg FLOPs', 'Std Dev']
+        # Table headers - added Speedup column
+        headers = ['Implementation', 'Avg Cycles', 'Cycle Δ%', 'Speedup', 'Avg Instructions', 'Instr Δ%', 'IPC', 'Avg FLOPs', 'Std Dev']
         col_widths = [max(len(h), 12) for h in headers]
 
         # Calculate column widths
@@ -175,6 +175,7 @@ def print_results_table(results: List[BenchmarkResult]):
                 result.implementation,
                 format_number(result.avg_cycles),
                 "baseline",  # Will be calculated below
+                "1.00x",     # Will be calculated below
                 format_number(result.avg_instructions),
                 "baseline",  # Will be calculated below
                 f"{ipc:.3f}",
@@ -198,27 +199,32 @@ def print_results_table(results: List[BenchmarkResult]):
             ipc = result.avg_instructions / result.avg_cycles if result.avg_cycles > 0 else 0
             cv_cycles = (result.std_cycles / result.avg_cycles * 100) if result.avg_cycles > 0 else 0
 
-            # Calculate percentage changes from baseline
+            # Calculate percentage changes and speedup from baseline
             if i == 0:  # Baseline row
                 cycle_change = "baseline"
                 instr_change = "baseline"
+                speedup = "1.00x"
             else:
                 cycle_change = format_percentage(result.avg_cycles, baseline.avg_cycles)
                 instr_change = format_percentage(result.avg_instructions, baseline.avg_instructions)
+                # Speedup = baseline_cycles / current_cycles
+                speedup_value = baseline.avg_cycles / result.avg_cycles if result.avg_cycles > 0 else 0
+                speedup = f"{speedup_value:.2f}x"
 
             row_data = [
                 result.implementation.ljust(col_widths[0]),
                 format_number(result.avg_cycles).ljust(col_widths[1]),
                 cycle_change.ljust(col_widths[2]),
-                format_number(result.avg_instructions).ljust(col_widths[3]),
-                instr_change.ljust(col_widths[4]),
-                f"{ipc:.3f}".ljust(col_widths[5]),
-                (format_number(result.avg_flops) if result.avg_flops else "N/A").ljust(col_widths[6]),
-                f"{cv_cycles:.1f}%".ljust(col_widths[7])
+                speedup.ljust(col_widths[3]),
+                format_number(result.avg_instructions).ljust(col_widths[4]),
+                instr_change.ljust(col_widths[5]),
+                f"{ipc:.3f}".ljust(col_widths[6]),
+                (format_number(result.avg_flops) if result.avg_flops else "N/A").ljust(col_widths[7]),
+                f"{cv_cycles:.1f}%".ljust(col_widths[8])
             ]
             print(" | ".join(row_data))
 
-    print("="*120)
+    print("="*130)
 
 def print_implementation_summary(results: List[BenchmarkResult]):
     """Print a summary comparing implementations across all body counts"""
@@ -254,27 +260,35 @@ def print_implementation_summary(results: List[BenchmarkResult]):
         # Match results by body count
         cycle_improvements = []
         instr_improvements = []
+        speedups = []
 
         for base_result in baseline_results:
             matching_result = next((r for r in impl_results_list if r.n_bodies == base_result.n_bodies), None)
             if matching_result:
                 cycle_change = (matching_result.avg_cycles - base_result.avg_cycles) / base_result.avg_cycles * 100
                 instr_change = (matching_result.avg_instructions - base_result.avg_instructions) / base_result.avg_instructions * 100
+                speedup = base_result.avg_cycles / matching_result.avg_cycles if matching_result.avg_cycles > 0 else 0
+
                 cycle_improvements.append(cycle_change)
                 instr_improvements.append(instr_change)
+                speedups.append(speedup)
 
         if cycle_improvements:
             avg_cycle_change = statistics.mean(cycle_improvements)
-            avg_instr_change = statistics.mean(instr_improvements)
+            # avg_instr_change = statistics.mean(instr_improvements)
+            avg_speedup = statistics.mean(speedups)
 
             print(f"{impl}:")
             print(f"  Average cycle change: {avg_cycle_change:+.1f}%")
-            print(f"  Average instruction change: {avg_instr_change:+.1f}%")
+            # print(f"  Average instruction change: {avg_instr_change:+.1f}%")
+            print(f"  Average speedup: {avg_speedup:.2f}x")
 
-            if avg_cycle_change < 0:
-                print(f"  → {abs(avg_cycle_change):.1f}% faster on average")
+            if avg_speedup > 1.0:
+                print(f"  → {avg_speedup:.2f}x faster on average")
+            elif avg_speedup < 1.0:
+                print(f"  → {1/avg_speedup:.2f}x slower on average")
             else:
-                print(f"  → {avg_cycle_change:.1f}% slower on average")
+                print("  → Same performance on average")
             print()
 
 def main():

@@ -1,5 +1,4 @@
 #include "body.h"
-#include "bh.h"
 #include <stddef.h>
 #if defined(__SSE2__) || defined(__aarch64__)
     #include <simde/x86/avx2.h>

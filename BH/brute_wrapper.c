@@ -2,7 +2,6 @@
 #include <math.h>
 #include <stdio.h>       // for perror()
 #include "body.h"
-#include "bh.h"
 #include "brute_wrapper.h"   // <- new
 
 // Forward declaration of the exact O(n^2) force routine

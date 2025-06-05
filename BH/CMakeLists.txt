@@ -25,7 +25,7 @@ set(SOURCES
     bh_v5.c
     bh_v6.c
     bh_v7.c
-    bh_simde.c
+    bh_v8.c
     flop_counter.c
     argparse/argparse.c
     ExactForces3d.c
@@ -106,8 +106,8 @@ elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     if(IS_X86_64)
         list(APPEND OPT_FLAGS_MAX -mfma -mavx2 -msse4.2)
         # Enable vectorization for MAX with Clang
-        list(APPEND OPT_FLAGS_MAX -fvectorize -fslp-vectorize)
     endif()
+    list(APPEND OPT_FLAGS_MAX -fvectorize -fslp-vectorize)
 endif()
 
 # Link Time Optimization for MAX

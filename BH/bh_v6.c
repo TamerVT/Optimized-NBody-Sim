@@ -25,14 +25,14 @@ typedef struct {
 
 
 
-typedef struct PolarNode_v6 { 
+typedef struct PolarNode_v6 {
     double mass;
     double com_xcomp, com_ycomp, com_zcomp;
     double r_min, r_max;
     double t_min, t_max;
     double p_min, p_max;
     double size_sq; // <<< The field specific to v6
-    struct PolarNode_v6 *child[8]; 
+    struct PolarNode_v6 *child[8];
     int body_index;
 } PolarNode_v6; // << Use this name internally in bh_v6.c
 
@@ -114,9 +114,9 @@ static void arena_free(Arena *a) {
     a->offset = 0;
 }
 
-static void arena_reset(Arena *a) {
-    a->offset = 0;
-}
+// static void arena_reset(Arena *a) {
+//     a->offset = 0;
+// }
 
 static void* arena_alloc(Arena *a, size_t size) {
     // Align the offset to the next multiple of 8
@@ -417,8 +417,8 @@ static void recurse(PolarNode_v6 *node, simde__m256d x, simde__m256d y, simde__m
 
     simde__m256d distance2 = distance2_packed(node, x, y, z);
 
-    
-    simde__m256d size2 = simde_mm256_set1_pd(node->size_sq); 
+
+    simde__m256d size2 = simde_mm256_set1_pd(node->size_sq);
 
     FLOP(4);
     simde__m256d mac_threshold = simde_mm256_mul_pd(simde_mm256_set1_pd(THETA2), distance2);

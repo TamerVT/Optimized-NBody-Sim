@@ -36,9 +36,9 @@ static void arena_free(Arena *a) {
     a->offset = 0;
 }
 
-static void arena_reset(Arena *a) {
-    a->offset = 0;
-}
+// static void arena_reset(Arena *a) {
+//     a->offset = 0;
+// }
 
 static void* arena_alloc(Arena *a, size_t size) {
     // Align the offset to the next multiple of 8

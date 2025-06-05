@@ -21,7 +21,7 @@ extern "C" {
     #include "bh_v5.h"
     #include "bh_v6.h"
     #include "bh_v7.h"
-    #include "bh_simde.h"
+    #include "bh_v8.h"
     #include "flop_counter.h"
     #include "brute_wrapper.h"
 }
@@ -42,6 +42,7 @@ BarnesHutFunc functions[] = {
     &calculate_forces_v5,
     &calculate_forces_v6,
     &calculate_forces_v7,
+    &calculate_forces_v8,
     &brute_wrapper
 
 };
@@ -56,6 +57,7 @@ int num_implementations = ARRAY_SIZE(functions);
 // v5: v4 + unrolled precomputation + larger block size
 // v6: v5 + precompute boundary box
 // v7: v6 + is_leaf flag + some prefetching
+// v8: v7 + BFS'ed tree
 const char *names[] = {
     "base",
     "v1",
@@ -65,6 +67,7 @@ const char *names[] = {
     "v5",
     "v6",
     "v7",
+    "v8",
     "exact_brute"
 };
 

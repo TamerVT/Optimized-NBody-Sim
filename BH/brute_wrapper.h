@@ -2,7 +2,6 @@
 #define BRUTE_WRAPPER_H
 
 #include "body.h"   // for Body_cartesian
-#include "bh.h"     // for BarnesHutFunc
 
 #ifdef __cplusplus
 extern "C" {
