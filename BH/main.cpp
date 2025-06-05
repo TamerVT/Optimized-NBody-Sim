@@ -23,6 +23,7 @@ extern "C" {
     #include "bh_v7.h"
     #include "bh_v8.h"
     #include "flop_counter.h"
+    #include "byte_counter.h"
     #include "brute_wrapper.h"
 }
 
@@ -175,6 +176,7 @@ int simulation(Body_cartesian *bodies,
     std::vector<PerformanceMetrics> &perf_metrics
     #ifdef ENABLE_FLOP_COUNT
     ,std::vector<uint64_t> &flop_metrics
+    ,std::vector<uint64_t> &byte_metrics
     #endif
 ) {
     double *fr_a = (double *)calloc(n, sizeof(double));
@@ -232,7 +234,11 @@ int simulation(Body_cartesian *bodies,
         uint64_t f = 0;
         f = flop_take();
 
+        uint64_t b = 0;
+        byte_take();
+
         flop_metrics[i] = f;
+        byte_metrics[i] = b;
         #endif
 
         if (i < num_iterations - 1) {
@@ -393,7 +399,7 @@ int main(int argc, const char **argv) {
     int num_iterations = 1;
     const char *path = NULL;
     const char *implementation = NULL;
-
+    
     int print_implementations = false;
 
     struct argparse_option options[] = {
@@ -517,6 +523,7 @@ int main(int argc, const char **argv) {
     std::vector<PerformanceMetrics> perf_metrics(num_iterations);
     #ifdef ENABLE_FLOP_COUNT
     std::vector<uint64_t>           flop_metrics(num_iterations);
+    std::vector<uint64_t>           byte_metrics(num_iterations);
     #endif
 
     if (path && !run_test) {
@@ -538,6 +545,7 @@ int main(int argc, const char **argv) {
         int ret = simulation(bodies, num_bodies, bh_func, num_iterations, perf_metrics
            #ifdef ENABLE_FLOP_COUNT
            ,flop_metrics
+           ,byte_metrics
            #endif
         );
         if (ret != 0) {
@@ -556,6 +564,17 @@ int main(int argc, const char **argv) {
         }
 
         printf("Average flops over %zu iterations: %.2f\n", flop_metrics.size(), average);
+
+        uint64_t byte_sum = 0;
+        for (size_t i = 0; i < byte_metrics.size(); i++) {
+            byte_sum += byte_metrics[i];
+        }
+        double byte_average = 0.0;
+        if (!byte_metrics.empty()) {
+            byte_average = static_cast<double>(byte_sum) / byte_metrics.size();
+        }
+        printf("Average bytes over %zu iterations: %.2f\n", byte_metrics.size(), byte_average);
+
         #endif
         print_perf_metrics(perf_metrics);
         return 0;
@@ -577,6 +596,7 @@ int main(int argc, const char **argv) {
         int ret = simulation(bodies, num_bodies, bh_func, num_iterations, perf_metrics
             #ifdef ENABLE_FLOP_COUNT
             ,flop_metrics
+            ,byte_metrics
             #endif
         );
         if (ret != 0) {
