@@ -1,5 +1,5 @@
 #include "bh.h"
-#include "bh_v7.h"
+#include "bh_v8.h"
 #include "body.h"
 #include <stdint.h>
 #include <stdlib.h>
@@ -37,6 +37,16 @@ typedef struct PolarNode_v6 {
     double t_min, t_max;
     double p_min, p_max;
 } PolarNode_v6; // << Use this name internally in bh_v6.c
+
+void free_tree_v6(PolarNode_v6 *node) {
+    if (!node) return;
+    for (int i = 0; i < 8; ++i) {
+        if (node->child[i]) {
+            free_tree_v6(node->child[i]);
+        }
+    }
+    free(node);
+}
 
 #define INVALID_NODE_IDX UINT32_MAX
 
@@ -126,17 +136,26 @@ static uint32_t count_nodes(PolarNode_v6 *node) {
     if (!node) return 0;
 
     uint32_t count = 1; // Count this node
+    if (node->is_leaf) {
+        return count; // Leaf node, return count 1
+    }
     for (int i = 0; i < 8; i++) {
+        if (!node->child[i]){
+            continue;
+        }
         count += count_nodes(node->child[i]);
     }
     return count;
 }
 
 // total children (for children index array)
-static uint32_t count_total_children(PolarNode_v6 *node) {
+static uint32_t count_total_children(struct PolarNode_v6 *node) {
     if (!node) return 0;
 
     uint32_t total_children = 0;
+    if (node->is_leaf) {
+        return 0; // Leaf node has no children
+    }
     for (int i = 0; i < 8; i++) {
         if (node->child[i]) {
             total_children += 1 + count_total_children(node->child[i]);
@@ -197,6 +216,11 @@ static uint32_t linearize_tree_bfs(PolarNode_v6 *root, LinearizedTree *linear_tr
         lin_node->mass = orig_node->mass;
         lin_node->size_sq = orig_node->size_sq;
 
+        if (orig_node->is_leaf) {
+            lin_node->child_start = INVALID_NODE_IDX; // Leaf node has no children
+            lin_node->child_count = 0;
+            continue;
+        }
         uint8_t child_count = 0;
         for (int i = 0; i < 8; i++) {
             if (orig_node->child[i]) child_count++;
@@ -384,48 +408,9 @@ static void traverse_packed_linearized(const LinearizedTree *tree, int start_bod
     simde_mm256_store_pd(&f_z[start_body_idx], f_z_vec);
 }
 
-
-
-static void arena_init(Arena *a, size_t size) {
-    a->memory = (char*)malloc(size);
-    if (!a->memory) {
-        fprintf(stderr, "Failed to allocate memory for arena.\n");
-        exit(EXIT_FAILURE);
-    }
-    a->total_size = size;
-    a->offset = 0;
-}
-
-static void arena_free(Arena *a) {
-    free(a->memory);
-    a->memory = NULL;
-    a->total_size = 0;
-    a->offset = 0;
-}
-
-// static void arena_reset(Arena *a) {
-//     a->offset = 0;
-// }
-
-static void* arena_alloc(Arena *a, size_t size) {
-    // Align the offset to the next multiple of 8
-    size_t aligned_offset = (a->offset + 7) & ~7;
-
-    if (aligned_offset + size > a->total_size) {
-        fprintf(stderr, "Arena out of memory! Requested %zu, available %zu.\n", size, a->total_size - a->offset);
-        exit(EXIT_FAILURE);
-    }
-
-    void *ptr = a->memory + aligned_offset;
-    a->offset = aligned_offset + size;
-
-    memset(ptr, 0, size);
-
-    return ptr;
-}
-
-static PolarNode_v6 *new_pnode_arena(Arena *a) {
-    return (PolarNode_v6 *)arena_alloc(a, sizeof(PolarNode_v6));
+PolarNode_v6 *new_pnode_v6(void)
+{
+    return (PolarNode_v6 *)calloc(1, sizeof(PolarNode_v6));
 }
 
 static void* aligned_calloc(size_t alignment, size_t size) {
@@ -511,7 +496,7 @@ static double compute_node_actual_size_from_bounds(double r_min_node, double r_m
 }
 
 
-static void polar_insert_arena(Arena *arena, PolarNode_v6 *root, double xcomp, double ycomp, double zcomp, double m, int body_idx)
+static void polar_insert_v6(PolarNode_v6 *root, double xcomp, double ycomp, double zcomp, double m, int body_idx)
 {
     FLOP(1);
     if (root->mass == 0.0) {                       /* empty cell → store body      */
@@ -539,7 +524,7 @@ static void polar_insert_arena(Arena *arena, PolarNode_v6 *root, double xcomp, d
         double rmin_old, rmax_old, tmin_old, tmax_old, pmin_old, pmax_old;
         quad_polar_bbox(root, oldq, &rmin_old, &rmax_old, &tmin_old, &tmax_old, &pmin_old, &pmax_old);
 
-        PolarNode_v6 *c_old = new_pnode_arena(arena);
+        PolarNode_v6 *c_old = new_pnode_v6();
         c_old->r_min = rmin_old; c_old->r_max = rmax_old;
         c_old->t_min = tmin_old; c_old->t_max = tmax_old;
         c_old->p_min = pmin_old; c_old->p_max = pmax_old;
@@ -547,7 +532,7 @@ static void polar_insert_arena(Arena *arena, PolarNode_v6 *root, double xcomp, d
         c_old->size_sq = actual_size_c_old * actual_size_c_old; FLOP(1); // Squaring
         root->child[oldq] = c_old;
 
-        polar_insert_arena(arena, c_old, old_com_x, old_com_y, old_com_z, old_mass, old_body_index);
+        polar_insert_v6(c_old, old_com_x, old_com_y, old_com_z, old_mass, old_body_index);
     }
 
     // 'root' is now treated as an internal node. Insert the new particle.
@@ -556,7 +541,7 @@ static void polar_insert_arena(Arena *arena, PolarNode_v6 *root, double xcomp, d
         double rmin_new, rmax_new, tmin_new, tmax_new, pmin_new, pmax_new;
         quad_polar_bbox(root, q_new, &rmin_new, &rmax_new, &tmin_new, &tmax_new, &pmin_new, &pmax_new);
 
-        PolarNode_v6 *c_new = new_pnode_arena(arena);
+        PolarNode_v6 *c_new = new_pnode_v6();
         c_new->r_min = rmin_new; c_new->r_max = rmax_new;
         c_new->t_min = tmin_new; c_new->t_max = tmax_new;
         c_new->p_min = pmin_new; c_new->p_max = pmax_new;
@@ -565,7 +550,7 @@ static void polar_insert_arena(Arena *arena, PolarNode_v6 *root, double xcomp, d
         c_new->size_sq = actual_size_c_new * actual_size_c_new; FLOP(1); // Squaring
         root->child[q_new] = c_new;
     }
-    polar_insert_arena(arena, root->child[q_new], xcomp, ycomp, zcomp, m, body_idx);
+    polar_insert_v6(root->child[q_new], xcomp, ycomp, zcomp, m, body_idx);
 
     FLOP(1);
     double M = root->mass + m;
@@ -615,13 +600,9 @@ static int linearize_tree(PolarNode_v6 *node, double *x_array, double *y_array, 
 }
 
 void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
-    // Initialize the arena
-    size_t arena_size = n_bodies * sizeof(PolarNode_v6) * 4;
-    Arena arena;
-    arena_init(&arena, arena_size);
 
     // Allocate root node
-    PolarNode_v6 *root = new_pnode_arena(&arena);
+    PolarNode_v6 *root = new_pnode_v6();
 
     FLOP(13);
     root->r_min = 0.0; root->r_max = sqrt(3.0);
@@ -636,7 +617,7 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
         #ifdef DEBUG
             // printf("Inserting body %d, x:%f, y:%f, z:%f\n", i, bodies[i].x, bodies[i].y, bodies[i].z);
         #endif
-        polar_insert_arena(&arena, root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m, i);
+        polar_insert_v6(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m, i);
     }
 
     // linearize the tree
@@ -652,7 +633,6 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
 
     if (!x_array || !y_array || !z_array || !m_array || !index_array) {
         fprintf(stderr, "Failed to allocate memory for linearized arrays.\n");
-        arena_free(&arena);
         // Potentially free already allocated arrays if some succeeded before one failed
         if (x_array) free(x_array);
         if (y_array) free(y_array);
@@ -663,7 +643,6 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
     }
 
     int count = linearize_tree(root, x_array, y_array, z_array, m_array, index_array);
-    arena_free(&arena);
 
     #if DEBUG
     printf("count: %d\n", count);
@@ -735,6 +714,8 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
     LinearizedTree linear_tree;
     linearize_tree_bfs(root, &linear_tree);
 
+    // free the original tree
+    free_tree_v6(root);
 
     for (int i = 0; i < count; i+=BLOCK_SIZE) {
         traverse_packed_linearized(&linear_tree, i, count,
