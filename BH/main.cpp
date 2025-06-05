@@ -52,7 +52,7 @@ int num_implementations = ARRAY_SIZE(functions);
 // v3: v2 + arena allocator
 // v4: v3 + precalculated trig functions + aligned arrays
 // v5: v4 + unrolled precomputation + larger block size
-// v6: v5 + tests
+// v6: v5 + precompute boundary box
 const char *names[] = {
     "base",
     "v1",
