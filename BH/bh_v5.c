@@ -21,7 +21,7 @@
 #define THETA2 0.25
 
 #define BLOCK_SIZE 4      //should be multiple of 4 (or vector size of platform)
-#define PRECOMPUTE_UNROLL_FACTOR 4 // Unroll factor for precomputation of sin/cos values
+#define PRECOMPUTE_UNROLL_FACTOR 8 // Unroll factor for precomputation of sin/cos values
 
 #define LOAD_VECTORS(offset) \
     const simde__m256d x_##offset = simde_mm256_load_pd(&x_array[i + (offset)]); \
@@ -29,18 +29,22 @@
     const simde__m256d z_##offset = simde_mm256_load_pd(&z_array[i + (offset)]);
 
 #define COMPUTE_R_SQUARED(offset) \
+    FLOP(3*8); \
     const simde__m256d r_xy_sq_angle_##offset = simde_mm256_fmadd_pd(y_##offset, y_##offset, simde_mm256_fmadd_pd(x_##offset, x_##offset, eps)); \
     const simde__m256d r1_sq_angle_##offset = simde_mm256_fmadd_pd(z_##offset, z_##offset, r_xy_sq_angle_##offset);
 
 #define COMPUTE_SQRT(offset) \
+    FLOP(2*4); \
     const simde__m256d r_xy_angle_##offset = simde_mm256_sqrt_pd(r_xy_sq_angle_##offset); \
     const simde__m256d r1_angle_##offset = simde_mm256_sqrt_pd(r1_sq_angle_##offset);
 
 #define COMPUTE_INVERSE(offset) \
+    FLOP(2*4); \
     const simde__m256d inv_r_xy_angle_##offset = simde_mm256_div_pd(one, r_xy_angle_##offset); \
     const simde__m256d inv_r1_angle_##offset = simde_mm256_div_pd(one, r1_angle_##offset);
 
 #define COMPUTE_TRIG(offset) \
+    FLOP(2*4); \
     const simde__m256d cos_phi_##offset = simde_mm256_mul_pd(x_##offset, inv_r_xy_angle_##offset); \
     const simde__m256d sin_phi_##offset = simde_mm256_mul_pd(y_##offset, inv_r_xy_angle_##offset); \
     const simde__m256d cos_theta_##offset = simde_mm256_mul_pd(z_##offset, inv_r1_angle_##offset); \
@@ -172,7 +176,7 @@ static void quad_polar_bbox(const PolarNode *n, int q,
 
 static void polar_insert_arena(Arena *arena, PolarNode *root, double xcomp, double ycomp, double zcomp, double m, int body_idx)
 {
-    FLOP(0);
+    FLOP(1);
     if (root->mass == 0.0) {                       /* empty cell → store body      */
         root->mass = m;
         root->com_xcomp = xcomp;
@@ -223,6 +227,7 @@ static void polar_insert_arena(Arena *arena, PolarNode *root, double xcomp, doub
     polar_insert_arena(arena, root->child[q], xcomp, ycomp, zcomp, m, body_idx);
 
     double M = root->mass + m;
+    FLOP(3);
     root->com_xcomp = (root->com_xcomp*root->mass + xcomp*m) / M;
     root->com_ycomp = (root->com_ycomp*root->mass + ycomp*m) / M;
     root->com_zcomp = (root->com_zcomp*root->mass + zcomp*m) / M;
@@ -277,11 +282,14 @@ static simde__m256d distance2_packed(PolarNode *node, simde__m256d x, simde__m25
     simde__m256d node_y = simde_mm256_set1_pd(node->com_ycomp);
     simde__m256d node_z = simde_mm256_set1_pd(node->com_zcomp);
 
+    FLOP(3*4);
     const simde__m256d dx = simde_mm256_sub_pd(node_x, x);
     const simde__m256d dy = simde_mm256_sub_pd(node_y, y);
     const simde__m256d dz = simde_mm256_sub_pd(node_z, z);
 
+    FLOP(4);
     simde__m256d r_sq_geom = simde_mm256_mul_pd(dx, dx);
+    FLOP(2*8);
     r_sq_geom = simde_mm256_fmadd_pd(dy, dy, r_sq_geom);
     r_sq_geom = simde_mm256_fmadd_pd(dz, dz, r_sq_geom);
 
@@ -359,6 +367,7 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
     const simde__m256d force_z_cart = simde_mm256_mul_pd(common_force_factor, dz);
 
     // Project Cartesian forces to Polar components using FMA
+    FLOP(4*12);
     const simde__m256d Fxy_proj = simde_mm256_fmadd_pd(force_y_cart, sin_phi,
                                                       simde_mm256_mul_pd(force_x_cart, cos_phi));
 
@@ -414,6 +423,8 @@ static void recurse(PolarNode *node, simde__m256d x, simde__m256d y, simde__m256
     } else {
         // If internal node, interact only if MAC is satisfied for active particles
         interact_with_this_node_mask = simde_mm256_and_pd(mask, mac_satisfied_mask);
+        __builtin_prefetch(&node->child[0], 0, 3);  // Load unit 2
+        __builtin_prefetch(&node->child[2], 0, 3);  // Load unit 3
     }
 
     if (simde_mm256_movemask_pd(interact_with_this_node_mask) != 0x0) {

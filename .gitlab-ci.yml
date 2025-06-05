@@ -10,7 +10,7 @@ variables:
   GIT_SUBMODULE_STRATEGY: recursive
   CPU_CORE: 5 # CPU number 5 is isolated on Odroid N2
   BINARY: PolarBarnesHut_max # max is most optimized
-  BENCH_IMPLEMENTATIONS: base v1 v2 v3 v4 v5 v6
+  BENCH_IMPLEMENTATIONS: base v1 v2 v3 v4 v5 v6 v7
   BENCH_BODIES: 1000 5000 10000 25000 50000
 
 .job_template: &job_template
@@ -31,7 +31,7 @@ variables:
   parallel:
     matrix:
       - COMPILER: [gcc, clang]
-        IMPLEMENTATION: [v1, v2, v3, v4, v5, v6, exact_brute]
+        IMPLEMENTATION: [v1, v2, v3, v4, v5, v6, v7, exact_brute]
   script:
     - cd BH/build_${ARCH}_${COMPILER}
     - |

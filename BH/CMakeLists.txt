@@ -24,6 +24,7 @@ set(SOURCES
     bh_v4.c
     bh_v5.c
     bh_v6.c
+    bh_v7.c
     bh_simde.c
     flop_counter.c
     argparse/argparse.c
@@ -229,7 +230,7 @@ create_target(PolarBarnesHut_max MAX NO)
 # =============================================================================
 if(ENABLE_ASSEMBLY_OUTPUT)
     set(ASM_DUMP_FILES
-        bh_blocked_traversal.c
+        bh_v7.c
     )
 
     # Output directory for .S files
