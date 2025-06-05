@@ -235,7 +235,7 @@ int simulation(Body_cartesian *bodies,
         f = flop_take();
 
         uint64_t b = 0;
-        byte_take();
+        b = byte_take();
 
         flop_metrics[i] = f;
         byte_metrics[i] = b;
