@@ -6,6 +6,7 @@
 #include <math.h>
 #include <stdio.h>
 #include "flop_counter.h"
+#include "byte_counter.h"
 #include <string.h>
 
 #if defined(__SSE2__) || defined(__aarch64__)
@@ -524,6 +525,7 @@ static void polar_insert_v6(PolarNode_v6 *root, double xcomp, double ycomp, doub
         double rmin_old, rmax_old, tmin_old, tmax_old, pmin_old, pmax_old;
         quad_polar_bbox(root, oldq, &rmin_old, &rmax_old, &tmin_old, &tmax_old, &pmin_old, &pmax_old);
 
+        BYTE(sizeof(PolarNode_v6));
         PolarNode_v6 *c_old = new_pnode_v6();
         c_old->r_min = rmin_old; c_old->r_max = rmax_old;
         c_old->t_min = tmin_old; c_old->t_max = tmax_old;
@@ -541,6 +543,7 @@ static void polar_insert_v6(PolarNode_v6 *root, double xcomp, double ycomp, doub
         double rmin_new, rmax_new, tmin_new, tmax_new, pmin_new, pmax_new;
         quad_polar_bbox(root, q_new, &rmin_new, &rmax_new, &tmin_new, &tmax_new, &pmin_new, &pmax_new);
 
+        BYTE(sizeof(PolarNode_v6));
         PolarNode_v6 *c_new = new_pnode_v6();
         c_new->r_min = rmin_new; c_new->r_max = rmax_new;
         c_new->t_min = tmin_new; c_new->t_max = tmax_new;
@@ -602,6 +605,7 @@ static int linearize_tree(PolarNode_v6 *node, double *x_array, double *y_array, 
 void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
 
     // Allocate root node
+    BYTE(sizeof(PolarNode_v6));
     PolarNode_v6 *root = new_pnode_v6();
 
     FLOP(13);
@@ -653,6 +657,7 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
     #endif
 
     // Pre-calculate trigonometric factors for each particle
+    BYTE(array_size_bytes * 4);
     double *sin_phi_array = (double *)aligned_alloc(32, array_size_bytes);
     double *cos_phi_array = (double *)aligned_alloc(32, array_size_bytes);
     double *sin_theta_array = (double *)aligned_alloc(32, array_size_bytes);
@@ -706,6 +711,7 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
     }
 
     // Temporary arrays for force calculation
+    BYTE(array_size_bytes * 3);
     double *temp_fr = (double *)aligned_calloc(32, array_size_bytes);
     double *temp_fphi = (double *)aligned_calloc(32, array_size_bytes);
     double *temp_ftheta = (double *)aligned_calloc(32, array_size_bytes);

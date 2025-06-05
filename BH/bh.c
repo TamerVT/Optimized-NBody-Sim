@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdio.h>
 #include "flop_counter.h"
+#include "byte_counter.h"
 
 static inline double distance(double x1, double y1, double z1, double x2, double y2, double z2)
 {
@@ -127,6 +128,7 @@ void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, dou
         int oldq = quadrant_polar(root, root->com_xcomp, root->com_ycomp, root->com_zcomp);
         double rmin, rmax, tmin, tmax, pmin, pmax;
         quad_polar_bbox(root, oldq, &rmin, &rmax, &tmin, &tmax, &pmin, &pmax);
+        BYTE(sizeof(PolarNode));
         PolarNode *c = new_pnode();
         c->r_min = rmin; c->r_max = rmax;
         c->t_min = tmin; c->t_max = tmax;
@@ -140,6 +142,7 @@ void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, dou
     if (root->child[q] == NULL) {
         double rmin, rmax, tmin, tmax, pmin, pmax;
         quad_polar_bbox(root, q, &rmin, &rmax, &tmin, &tmax, &pmin, &pmax);
+        BYTE(sizeof(PolarNode));
         PolarNode *c = new_pnode();
         c->r_min = rmin; c->r_max = rmax;
         c->t_min = tmin; c->t_max = tmax;
@@ -315,6 +318,7 @@ void free_tree(PolarNode *node) {
 }
 
 void calculate_forces(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
+    BYTE(sizeof(PolarNode));
     PolarNode *root = new_pnode();
     FLOP(2);
     root->r_min = 0.0; root->r_max = sqrt(3.0);
