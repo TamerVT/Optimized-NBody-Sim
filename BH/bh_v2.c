@@ -108,7 +108,7 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
                                   simde__m256d *f_r_accum, simde__m256d *f_phi_accum, simde__m256d *f_theta_accum) {
 
     double node_mass_scalar = node->mass;
-    
+
     if (node_mass_scalar == 0.0) return;
 
     // Setup Constants

@@ -321,7 +321,7 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
     const simde__m256d sin_theta = simde_mm256_mul_pd(r_xy_angle, inv_r1_angle);
 
     // Project Cartesian forces to Polar components using FMA
-    FLOP(4*(2+1 + 2+1 + 2+1 + 2+1)); 
+    FLOP(4*(2+1 + 2+1 + 2+1 + 2+1));
     const simde__m256d Fxy_proj = simde_mm256_fmadd_pd(force_y_cart, sin_phi,
                                                       simde_mm256_mul_pd(force_x_cart, cos_phi));
 

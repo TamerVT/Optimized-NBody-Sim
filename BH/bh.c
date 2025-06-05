@@ -19,27 +19,27 @@ void force(double m1, double x1, double y1, double z1,
                   double m2, double x2, double y2, double z2,
                   double *fr, double *fphi, double *ftheta)
 {
-    
-    double r12 = distance(x1, y1, z1, x2, y2, z2); 
 
-    FLOP(42);      
-    double inv_r12 = 1.0 / (r12 + 1e-9);      
-    
+    double r12 = distance(x1, y1, z1, x2, y2, z2);
+
+    FLOP(42);
+    double inv_r12 = 1.0 / (r12 + 1e-9);
+
     double dx = x2 - x1;
     double dy = y2 - y1;
     double dz = z2 - z1;
 
-    double f_mag = G * m1 * m2 * inv_r12 * inv_r12;         
+    double f_mag = G * m1 * m2 * inv_r12 * inv_r12;
     double Fx = f_mag * dx * inv_r12;
     double Fy = f_mag * dy * inv_r12;
     double Fz = f_mag * dz * inv_r12;
 
     FLOP(12);
-    double r1 = sqrt(x1 * x1 + y1 * y1 + z1 * z1) + 1e-9;   
+    double r1 = sqrt(x1 * x1 + y1 * y1 + z1 * z1) + 1e-9;
     FLOP(40);
-    double phi1   = atan2(y1, x1);       
-    FLOP(40);                   
-    double theta1 = acos(z1 / r1);                          
+    double phi1   = atan2(y1, x1);
+    FLOP(40);
+    double theta1 = acos(z1 / r1);
 
     FLOP(120);
     double sin_t1 = sin(theta1),  cos_t1 = cos(theta1);
@@ -159,15 +159,15 @@ void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, dou
 void polar_force(PolarNode *n, double xcomp, double ycomp, double zcomp, double m,
                  double *fr, double *fphi, double *ftheta)
 {
-    FLOP(1); 
+    FLOP(1);
     if (n->mass == 0.0) return;
-    FLOP(6); 
+    FLOP(6);
     if (n->mass == m && n->com_xcomp == xcomp && n->com_ycomp == ycomp && n->com_zcomp == zcomp) return;
 
-    FLOP(1); 
-    double dr = n->r_max - n->r_min; 
+    FLOP(1);
+    double dr = n->r_max - n->r_min;
 
-    FLOP(2); 
+    FLOP(2);
     double dphi_arc = n->r_max * (n->p_max - n->p_min);
 
     double max_sin_phi_in_cell;
@@ -179,16 +179,16 @@ void polar_force(PolarNode *n, double xcomp, double ycomp, double zcomp, double 
         max_sin_phi_in_cell = fmax(sin(n->p_min), sin(n->p_max));
     }
 
-    FLOP(3); 
+    FLOP(3);
     double dtheta_arc = n->r_max * max_sin_phi_in_cell * (n->t_max - n->t_min);
 
-    
+
     double size = fmax(dr, fmax(dphi_arc, dtheta_arc));
 
     double dist = distance(xcomp, ycomp, zcomp, n->com_xcomp, n->com_ycomp, n->com_zcomp);
 
-    FLOP(2); 
-    if (size / dist < THETA || (n->child[0] == NULL    
+    FLOP(2);
+    if (size / dist < THETA || (n->child[0] == NULL
                                      && n->child[1] == NULL
                                      && n->child[2] == NULL
                                      && n->child[3] == NULL

@@ -110,7 +110,7 @@ static void polar_force_packed(PolarNode *node, simde__m256d x, simde__m256d y, 
     // are assumed to be accumulators for the polar components F_r, F_phi, and F_theta.
 
     double node_mass = node->mass;
-    
+
     if (node_mass == 0.0) return;
     if (simde_mm256_movemask_pd(mask) == 0) return; // No particles to interact with
 

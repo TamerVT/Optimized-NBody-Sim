@@ -111,7 +111,7 @@ else            { *pmin = result[2];    *pmax = n->p_max; }
 PolarNode *new_pnode(void)
 {
     char* p;
-    
+
     if (posix_memalign((void **)&p, 32, sizeof(PolarNode))) {
         fprintf(stderr, "Memory allocation failed\n");
         exit(EXIT_FAILURE);
@@ -142,7 +142,7 @@ void polar_insert_vectorized(PolarNode *root, Body_cartesian* body) //, double x
 
         __m256d rthetaphi = _mm256_set_pd(0.0, phi, theta, r);
 
-        
+
 
         PolarNode *c = new_pnode();
         __m256d cmp_res = _mm256_cmp_pd(rthetaphi, mid, _CMP_LT_OQ);
@@ -153,7 +153,7 @@ void polar_insert_vectorized(PolarNode *root, Body_cartesian* body) //, double x
         _mm256_store_pd(&c->r_max, new_maxs);
 
 
-        
+
         c->com_xcomp = root->com_xcomp;
         c->com_ycomp = root->com_ycomp;
         c->com_zcomp = root->com_zcomp;
@@ -161,7 +161,7 @@ void polar_insert_vectorized(PolarNode *root, Body_cartesian* body) //, double x
 
         int oldq = 0;
 
-    
+
 
         if (r >= result[0]) { oldq += 4; }
 
@@ -191,7 +191,7 @@ void polar_insert_vectorized(PolarNode *root, Body_cartesian* body) //, double x
     if (root->child[q] == NULL) {
         PolarNode *c = new_pnode();
         __m256d cmp_res = _mm256_cmp_pd(rthetaphi, mid, _CMP_LT_OQ);
-    
+
         __m256d new_mins = _mm256_blendv_pd(mid, min, cmp_res);
         __m256d new_maxs = _mm256_blendv_pd(max, mid, cmp_res);
         _mm256_store_pd(&c->r_min, new_mins);
