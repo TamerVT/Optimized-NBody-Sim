@@ -619,6 +619,17 @@ int main(int argc, const char **argv) {
         }
 
         printf("Average flops over %zu iterations: %.2f\n", flop_metrics.size(), average);
+
+        uint64_t byte_sum = 0;
+        for (size_t i = 0; i < byte_metrics.size(); i++) {
+            byte_sum += byte_metrics[i];
+        }
+        double byte_average = 0.0;
+        if (!byte_metrics.empty()) {
+            byte_average = static_cast<double>(byte_sum) / byte_metrics.size();
+        }
+        printf("Average bytes over %zu iterations: %.2f\n", byte_metrics.size(), byte_average);
+
         #endif
 
         free(bodies);
