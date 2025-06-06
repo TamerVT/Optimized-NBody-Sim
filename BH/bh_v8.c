@@ -184,6 +184,8 @@ static uint32_t linearize_tree_bfs(PolarNode_v6 *root, LinearizedTree *linear_tr
 
     uint32_t total_nodes = count_nodes(root);
     uint32_t total_children = count_total_children(root);
+    BYTE(total_nodes * sizeof(LinearNode));
+    BYTE(total_children * sizeof(uint32_t));
 
     linear_tree->nodes = aligned_alloc(32, total_nodes * sizeof(LinearNode));
     linear_tree->child_indices = malloc(total_children * sizeof(uint32_t));
@@ -197,6 +199,7 @@ static uint32_t linearize_tree_bfs(PolarNode_v6 *root, LinearizedTree *linear_tr
     }
 
     typedef struct { PolarNode_v6 *orig; uint32_t linear_idx; } QueueEntry;
+    BYTE(total_nodes * sizeof(QueueEntry));
     QueueEntry *queue = malloc(total_nodes * sizeof(QueueEntry));
     uint32_t queue_head = 0, queue_tail = 0;
     uint32_t next_node_idx = 0;
@@ -629,10 +632,12 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
     size_t array_size_elements = ((n_bodies + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE;
     size_t array_size_bytes = array_size_elements * sizeof(double);
 
+    BYTE(4*array_size_bytes);
     double *x_array = (double *)aligned_alloc(32, array_size_bytes);
     double *y_array = (double *)aligned_alloc(32, array_size_bytes);
     double *z_array = (double *)aligned_alloc(32, array_size_bytes);
     double *m_array = (double *)aligned_alloc(32, array_size_bytes);
+    BYTE(sizeof(int) * n_bodies);
     int *index_array = (int *)malloc(sizeof(int) * n_bodies);
 
     if (!x_array || !y_array || !z_array || !m_array || !index_array) {

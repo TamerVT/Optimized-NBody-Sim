@@ -4,9 +4,9 @@ import re
 import csv
 
 # Configuration
-EXECUTABLE = "./../BH/build/PolarBarnesHut_max"
+EXECUTABLE = "./PolarBarnesHut_max"
 EXECUTABLE_FLOP = EXECUTABLE + "_flop"
-COMMON_ARGS = ["-f", "../BH/data/datasets_01/clusters_5000000_01.ic"]
+COMMON_ARGS = ["-f", "../data/datasets_01/clusters_5000000_01.ic"]
 OUTPUT_CSV = "results_base.csv"
 
 # Regex patterns to extract numbers
@@ -16,7 +16,7 @@ RE_CYCLES = re.compile(r"Cycles:\s*(\d+)")
 RE_INSTR = re.compile(r"Instructions:\s*(\d+)")
 
 def run_test(n, implementation):
-    cmd = [EXECUTABLE_FLOP] + COMMON_ARGS + ["-n", str(n)] + ["-i", implementation]
+    cmd = ["sudo", EXECUTABLE_FLOP] + COMMON_ARGS + ["-n", str(n)] + ["-i", implementation]
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     out = proc.stdout + proc.stderr
 
@@ -30,11 +30,10 @@ def run_test(n, implementation):
     if m:
         bytes_count = float(m.group(1))
 
-
-    if flops is None or bytes is None:
+    if flops is None or bytes_count is None:  # Fixed: was "bytes is None"
         raise RuntimeError(f"Failed to parse output for n={n}\nOutput was:\n{out}")
-    
-    cmd = [EXECUTABLE] + COMMON_ARGS + ["-n", str(n)] + ["-i", implementation]
+
+    cmd = ["sudo", EXECUTABLE] + COMMON_ARGS + ["-n", str(n)] + ["-i", implementation]
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     out = proc.stdout + proc.stderr
 
@@ -50,12 +49,13 @@ def run_test(n, implementation):
 
     return flops, bytes_count, cycles, instr
 
+
 def main():
     # Prepare CSV
     with open(OUTPUT_CSV, "w", newline="") as csvfile:
         writer = csv.writer(csvfile)
         writer.writerow(["implementation", "n_bodies", "flops_avg", "bytes_avg", "cycles", "instructions"])
-        
+
         # Sweep n from 100k to 1m
         for implementation in ['base', 'v8']:
             # for i in range(10, 21, 1):
