@@ -65,7 +65,7 @@ class BenchmarkRunner:
 
         try:
             print(f"Running: {' '.join(cmd)}")
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=6000)
 
             if result.returncode != 0:
                 print(f"Error running benchmark: {result.stderr}")
@@ -318,11 +318,11 @@ def write_results_to_csv(results: List[BenchmarkResult], binary_path: str, csv_p
         return
 
     binary_suffix = extract_binary_suffix(binary_path)
-    
+
     # Check if file exists to determine if we need to write header
     file_exists = os.path.exists(csv_path)
     mode = 'w' if overwrite else 'a'
-    
+
     with open(csv_path, mode, newline='') as csvfile:
         fieldnames = [
             'binary_suffix', 'n_bodies', 'iterations', 'implementation',
@@ -330,7 +330,7 @@ def write_results_to_csv(results: List[BenchmarkResult], binary_path: str, csv_p
             'ipc', 'avg_flops'
         ]
         writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
-        
+
         # Write header if overwriting or if file didn't exist
         if overwrite or not file_exists:
             writer.writeheader()
@@ -348,7 +348,7 @@ def write_results_to_csv(results: List[BenchmarkResult], binary_path: str, csv_p
                 'ipc': ipc,
                 'avg_flops': result.avg_flops if result.avg_flops is not None else ''
             })
-    
+
     print(f"Results written to {csv_path}")
 
 def main():
@@ -407,7 +407,7 @@ def main():
     if results:
         print_results_table(results)
         print_implementation_summary(results)
-        
+
         # Write to CSV if requested
         if args.csv:
             write_results_to_csv(results, args.binary, args.csv, args.csv_overwrite)
