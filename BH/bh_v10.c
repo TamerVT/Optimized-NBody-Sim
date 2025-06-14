@@ -598,7 +598,7 @@ void polar_insert_vectorized(PolarNode_v10 *root,  double xcomp, double ycomp, d
     simde__m256d max = simde_mm256_load_pd(&root->r_max);
     simde__m256d added = simde_mm256_add_pd(min, max);
     simde__m256d mid = simde_mm256_mul_pd(added, simde_mm256_set1_pd(0.5));
-    simde_mm256_storeu_pd(result, mid);
+    simde_mm256_store_pd(result, mid);
     if (!root->is_internal) {                  /* first subdivision            */
         // simde__m256d coords = _mm256_load_pd(root);
         // simde__m256d r2 = _mm256_mul_pd(coords, coords);
@@ -679,14 +679,16 @@ void polar_insert_vectorized(PolarNode_v10 *root,  double xcomp, double ycomp, d
         c->size_sq = actual_size_c_new * actual_size_c_new; FLOP(1); // Squaring
 
         root->child[q] = c;
-        return;
+    } else {
+        polar_insert_vectorized(root->child[q], xcomp, ycomp, zcomp, m, body_idx);
     }
-    polar_insert_vectorized(root->child[q], xcomp, ycomp, zcomp, m, body_idx);
 
-    simde__m256d M = simde_mm256_set_pd(root->mass + m, root->mass + m, root->mass + m, 1.0);
-    simde__m256d mass = simde_mm256_set1_pd(root->mass);
+    double conventional_M = root->mass + m;
+
+    simde__m256d M = simde_mm256_set_pd(1.0, root->mass + m, root->mass + m, root->mass + m);
+    simde__m256d mass = simde_mm256_set_pd(1.0, root->mass, root->mass, root->mass);
     simde__m256d root_coords = simde_mm256_load_pd(&root->com_xcomp);
-    simde__m256d invoc_coords = simde_mm256_set_pd(xcomp, ycomp, zcomp, 1.0); // 1.0 * m + root->mass yields big M in last double.
+    simde__m256d invoc_coords = simde_mm256_set_pd(1.0, zcomp, ycomp, xcomp); // 1.0 * m + root->mass yields big M in last double.
     simde__m256d intermediate = simde_mm256_add_pd(simde_mm256_mul_pd(root_coords, mass), simde_mm256_mul_pd(invoc_coords, simde_mm256_set1_pd(m))); // TODO: Rewrite with FMA
     simde_mm256_store_pd(&root->com_xcomp, simde_mm256_div_pd(intermediate, M));
 }
@@ -774,7 +776,6 @@ void calculate_forces_v10(const Body_cartesian *bodies, int n_bodies, double *fr
     }
 
     int count = linearize_tree(root, x_array, y_array, z_array, m_array, index_array);
-    printf("Linearized tree with %d bodies.\n", count);
 
     #if DEBUG
     printf("count: %d\n", count);
@@ -786,16 +787,9 @@ void calculate_forces_v10(const Body_cartesian *bodies, int n_bodies, double *fr
 
     // Pre-calculate trigonometric factors for each particle
     double *sin_phi_array = (double *)aligned_alloc(32, array_size_bytes);
-    printf("Allocated sin_phi_array at %p (after sin_phi_array)\n", (void*)sin_phi_array);
-
     double *cos_phi_array = (double *)aligned_alloc(32, array_size_bytes);
-    printf("Allocated cos_phi_array at %p (after cos_phi_array)\n", (void*)cos_phi_array);
-
     double *sin_theta_array = (double *)aligned_alloc(32, array_size_bytes);
-    printf("Allocated sin_theta_array at %p (after sin_theta_array)\n", (void*)sin_theta_array);
-
     double *cos_theta_array = (double *)aligned_alloc(32, array_size_bytes);
-    printf("Allocated cos_theta_array at %p (after cos_theta_array)\n", (void*)cos_theta_array);
 
     
     const simde__m256d eps = simde_mm256_set1_pd(1e-9);
