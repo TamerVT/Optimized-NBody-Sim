@@ -27,6 +27,7 @@ set(SOURCES
     bh_v7.c
     bh_v8.c
     bh_v9.c
+    bh_v10.c
     flop_counter.c
     byte_counter.c
     argparse/argparse.c

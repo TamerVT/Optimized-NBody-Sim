@@ -65,3 +65,7 @@ BH/ExactForces
 # Plots
 plots/*.png
 .DS_Store
+
+# VSCode
+.vscode/
+
