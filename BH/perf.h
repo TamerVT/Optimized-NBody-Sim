@@ -15,19 +15,26 @@
 
 // Define performance counter variables for a given counter name
 #define PERF_DEFINE_COUNTER(name) \
-    static long name##_cycles = 0, name##_instructions = 0; \
+    static long name##_cycles = 0, name##_instructions = 0, name##_flops = 0; \
     static bool name##_active = false;
 
 // Linux-specific macros, this shit is cursed af and highly dependent on hw
 // CPUs may have diff #registers, may not report errors and simply return zero
 #ifdef __linux__
 #define PERF_DEFINE_LINUX_COUNTER(name) \
+    auto counter_definitions = perf::CounterDefinition{}; \
+    counter_definitions.add("FP_ARITH_INST_RETIRED.SCALAR_DOUBLE", 0x5301c7);\
     auto name##_config = perf::Config{}; \
     name##_config.is_debug(false); \
     perf::CounterDefinition name##_counters = perf::CounterDefinition{}; \
     perf::EventCounter name##_counter = perf::EventCounter{ name##_counters, name##_config }; \
     try { \
         name##_counter.add({"instructions", "cycles", "branches", "branch-misses"}, perf::EventCounter::Schedule::Separate); \
+    } catch (std::runtime_error& e) { \
+        std::cerr << #name << " " << e.what() << std::endl; \
+    } \
+    try { \
+        name##_counter.add("FP_ARITH_INST_RETIRED.SCALAR_DOUBLE", perf::EventCounter::Schedule::Separate); \
     } catch (std::runtime_error& e) { \
         std::cerr << #name << " " << e.what() << std::endl; \
     }
@@ -53,6 +60,12 @@
                 const auto result = name##_counter.result(); \
                 const auto cycles = result.get("cycles"); \
                 const auto instructions = result.get("instructions"); \
+                const auto flops = result.get("FP_ARITH_INST_RETIRED.SCALAR_DOUBLE"); \
+                if (flops) { \
+                    name##_flops = flops.value(); \
+                } else { \
+                    std::cerr << #name " counter 'FP_ARITH_INST_RETIRED.SCALAR_DOUBLE' not available." << std::endl; \
+                } \
                 if (cycles && instructions) { \
                     name##_cycles = cycles.value(); \
                     name##_instructions = instructions.value(); \
@@ -130,6 +143,7 @@
 
 #define PERF_GET_CYCLES(name) (name##_cycles)
 #define PERF_GET_INSTRUCTIONS(name) (name##_instructions)
+#define PERF_GET_FLOPS(name) (name##_flops)
 
 #else
 // Empty macros when performance metrics are disabled
