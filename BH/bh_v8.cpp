@@ -1,6 +1,7 @@
 #include "bh.h"
 #include "bh_v8.h"
 #include "body.h"
+#include "perf.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <math.h>
@@ -187,8 +188,8 @@ static uint32_t linearize_tree_bfs(PolarNode_v6 *root, LinearizedTree *linear_tr
     BYTE(total_nodes * sizeof(LinearNode));
     BYTE(total_children * sizeof(uint32_t));
 
-    linear_tree->nodes = aligned_alloc(32, total_nodes * sizeof(LinearNode));
-    linear_tree->child_indices = malloc(total_children * sizeof(uint32_t));
+    linear_tree->nodes = (LinearNode *)aligned_alloc(32, total_nodes * sizeof(LinearNode));
+    linear_tree->child_indices = (uint32_t *)malloc(total_children * sizeof(uint32_t));
     linear_tree->node_count = total_nodes;
     linear_tree->child_array_size = total_children;
 
@@ -200,7 +201,7 @@ static uint32_t linearize_tree_bfs(PolarNode_v6 *root, LinearizedTree *linear_tr
 
     typedef struct { PolarNode_v6 *orig; uint32_t linear_idx; } QueueEntry;
     BYTE(total_nodes * sizeof(QueueEntry));
-    QueueEntry *queue = malloc(total_nodes * sizeof(QueueEntry));
+    QueueEntry *queue = (QueueEntry *)malloc(total_nodes * sizeof(QueueEntry));
     uint32_t queue_head = 0, queue_tail = 0;
     uint32_t next_node_idx = 0;
     uint32_t next_child_idx = 0;
@@ -607,6 +608,19 @@ static int linearize_tree(PolarNode_v6 *node, double *x_array, double *y_array, 
 
 void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
 
+    #ifdef MICRO_PERFORMANCE_METRICS
+    PERF_INIT_APPLE_COUNTER;
+
+    // Setup performance counters
+    PERF_COUNTER_SETUP(tree_build);
+    PERF_COUNTER_SETUP(tree_traversal);
+    PERF_COUNTER_SETUP(memory_setup);
+    PERF_COUNTER_SETUP(preprocessing);
+
+    // =================== MEMORY SETUP PHASE ===================
+    PERF_START(memory_setup);
+    #endif
+
     // Allocate root node
     BYTE(sizeof(PolarNode_v6));
     PolarNode_v6 *root = new_pnode_v6();
@@ -619,15 +633,6 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
     double actual_size_root = compute_node_actual_size_from_bounds(root->r_min, root->r_max, root->p_min, root->p_max, root->t_min, root->t_max);
     root->size_sq = actual_size_root * actual_size_root; FLOP(1); // Squaring
 
-    // build the tree
-    for (int i = 0; i < n_bodies; ++i) {
-        #ifdef DEBUG
-            // printf("Inserting body %d, x:%f, y:%f, z:%f\n", i, bodies[i].x, bodies[i].y, bodies[i].z);
-        #endif
-        polar_insert_v6(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m, i);
-    }
-
-    // linearize the tree
     // round up to the nearest multiple of BLOCK_SIZE
     size_t array_size_elements = ((n_bodies + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE;
     size_t array_size_bytes = array_size_elements * sizeof(double);
@@ -650,7 +655,22 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
         if (index_array) free(index_array);
         exit(EXIT_FAILURE);
     }
+    #ifdef MICRO_PERFORMANCE_METRICS
+    PERF_STOP(memory_setup);
 
+    // =================== TREE BUILDING PHASE ===================
+    PERF_START(tree_build);
+    #endif
+
+    // build the tree
+    for (int i = 0; i < n_bodies; ++i) {
+        #ifdef DEBUG
+            // printf("Inserting body %d, x:%f, y:%f, z:%f\n", i, bodies[i].x, bodies[i].y, bodies[i].z);
+        #endif
+        polar_insert_v6(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m, i);
+    }
+
+    // linearize the tree
     int count = linearize_tree(root, x_array, y_array, z_array, m_array, index_array);
 
     #if DEBUG
@@ -659,6 +679,20 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
     for (int i = 0; i < count; ++i) {
         printf("Body %d: (%f, %f, %f), mass %f, original index %d\n", i, x_array[i], y_array[i], z_array[i], m_array[i], index_array[i]);
     }
+    #endif
+
+    // Create linearized tree
+    LinearizedTree linear_tree;
+    linearize_tree_bfs(root, &linear_tree);
+
+    // free the original tree
+    free_tree_v6(root);
+
+    #ifdef MICRO_PERFORMANCE_METRICS
+    PERF_STOP(tree_build);
+
+    // =================== PREPROCESSING PHASE ===================
+    PERF_START(preprocessing);
     #endif
 
     // Pre-calculate trigonometric factors for each particle
@@ -721,12 +755,12 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
     double *temp_fphi = (double *)aligned_calloc(32, array_size_bytes);
     double *temp_ftheta = (double *)aligned_calloc(32, array_size_bytes);
 
-    // Create linearized tree
-    LinearizedTree linear_tree;
-    linearize_tree_bfs(root, &linear_tree);
+    #ifdef MICRO_PERFORMANCE_METRICS
+    PERF_STOP(preprocessing);
 
-    // free the original tree
-    free_tree_v6(root);
+    // =================== TREE TRAVERSAL PHASE ===================
+    PERF_START(tree_traversal);
+    #endif
 
     for (int i = 0; i < count; i+=BLOCK_SIZE) {
         traverse_packed_linearized(&linear_tree, i, count,
@@ -734,7 +768,26 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
                                     temp_fr, temp_fphi, temp_ftheta,
                                     sin_phi_array, cos_phi_array, sin_theta_array, cos_theta_array);
     }
+    #ifdef MICRO_PERFORMANCE_METRICS
+    PERF_STOP(tree_traversal);
 
+    // =================== PRINT PERFORMANCE METRICS ===================
+    printf("=== BH_V8 Performance Metrics ===\n");
+    PERF_PRINT_COUNTER(memory_setup, "Memory Setup    ");
+    PERF_PRINT_COUNTER(tree_build, "Tree Building   ");
+    PERF_PRINT_COUNTER(preprocessing, "Preprocessing   ");
+    PERF_PRINT_COUNTER(tree_traversal, "Tree Traversal  ");
+
+    long total_cycles = PERF_GET_CYCLES(memory_setup) + PERF_GET_CYCLES(tree_build) +
+                       PERF_GET_CYCLES(preprocessing) + PERF_GET_CYCLES(tree_traversal);
+    long total_instructions = PERF_GET_INSTRUCTIONS(memory_setup) + PERF_GET_INSTRUCTIONS(tree_build) +
+                             PERF_GET_INSTRUCTIONS(preprocessing) + PERF_GET_INSTRUCTIONS(tree_traversal);
+
+    printf("Total           - Cycles: %ld, Instructions: %ld\n", total_cycles, total_instructions);
+    printf("===================================\n");
+    #endif
+
+    // =================== CLEANUP ===================
     free_linearized_tree(&linear_tree);
 
     free(x_array);

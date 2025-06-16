@@ -12,6 +12,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Options
 option(ENABLE_FLOP_COUNTER "Enable FLOP counter builds" ON)
+option(ENABLE_PERFORMANCE_METRICS "Enable performance metrics" ON)
+option(ENABLE_MICRO_PERFORMANCE_METRICS "Enable micro performance metrics" OFF)
 option(ENABLE_ASSEMBLY_OUTPUT "Generate assembly output for specified files" OFF)
 
 # Common sources
@@ -25,7 +27,7 @@ set(SOURCES
     bh_v5.c
     bh_v6.c
     bh_v7.c
-    bh_v8.c
+    bh_v8.cpp
     bh_v9.c
     bh_v10.c
     flop_counter.c
@@ -69,11 +71,13 @@ set(LINK_FLAGS_BASE)
 
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     list(APPEND OPT_FLAGS_BASE -fno-tree-vectorize)
+    list(APPEND OPT_FLAGS_OPT -fno-tree-vectorize)
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     list(APPEND OPT_FLAGS_BASE -fno-vectorize -fno-slp-vectorize)
+    list(APPEND OPT_FLAGS_OPT -fno-vectorize -fno-slp-vectorize)
 endif()
 
-# OPT level: -O3
+# OPT level: -O3 -fno-vectorize
 set(OPT_FLAGS_OPT -O3 -DNDEBUG)
 set(LINK_FLAGS_OPT)
 
@@ -154,7 +158,7 @@ endif()
 # =============================================================================
 # TARGET CREATION FUNCTION
 # =============================================================================
-function(create_target target_name opt_level enable_flop_counter)
+function(create_target target_name opt_level enable_flop_counter enable_performance_metrics enable_micro_performance_metrics)
     add_executable(${target_name} ${SOURCES})
 
     # Apply base flags (common to all targets)
@@ -178,6 +182,16 @@ function(create_target target_name opt_level enable_flop_counter)
         target_compile_definitions(${target_name} PRIVATE ENABLE_FLOP_COUNT)
     endif()
 
+    # Performance metrics control
+    if(${enable_performance_metrics})
+        target_compile_definitions(${target_name} PRIVATE PERFORMANCE_METRICS)
+    endif()
+
+    # Micro performance metrics control
+    if(${enable_micro_performance_metrics})
+        target_compile_definitions(${target_name} PRIVATE MICRO_PERFORMANCE_METRICS)
+    endif()
+
     # Common settings
     target_include_directories(${target_name} PRIVATE ${PROJECT_SOURCE_DIR})
     target_link_libraries(${target_name} PRIVATE m)
@@ -188,7 +202,7 @@ function(create_target target_name opt_level enable_flop_counter)
         target_link_libraries(${target_name} PRIVATE ${PERF_CPP_LIB})
     endif()
 
-    message(STATUS "Created target: ${target_name} (${opt_level}, FLOP: ${enable_flop_counter})")
+    message(STATUS "Created target: ${target_name} (${opt_level}, FLOP: ${enable_flop_counter}, PERF: ${enable_performance_metrics}, MICRO: ${enable_micro_performance_metrics})")
 endfunction()
 
 # =============================================================================
@@ -209,22 +223,22 @@ endif()
 # Create targets with suffix based on FLOP counter setting
 if(ENABLE_FLOP_COUNTER)
     # BASE optimization level
-    create_target(PolarBarnesHut_base_flop BASE ENABLE_FLOP_COUNTER)
+    create_target(PolarBarnesHut_base_flop BASE ${ENABLE_FLOP_COUNTER} ${ENABLE_PERFORMANCE_METRICS} ${ENABLE_MICRO_PERFORMANCE_METRICS})
 
     # OPT optimization level
-    create_target(PolarBarnesHut_opt_flop OPT ENABLE_FLOP_COUNTER)
+    create_target(PolarBarnesHut_opt_flop OPT ${ENABLE_FLOP_COUNTER} ${ENABLE_PERFORMANCE_METRICS} ${ENABLE_MICRO_PERFORMANCE_METRICS})
 
     # MAX optimization level
-    create_target(PolarBarnesHut_max_flop MAX ENABLE_FLOP_COUNTER)
+    create_target(PolarBarnesHut_max_flop MAX ${ENABLE_FLOP_COUNTER} ${ENABLE_PERFORMANCE_METRICS} ${ENABLE_MICRO_PERFORMANCE_METRICS})
 endif()
 # BASE optimization level
-create_target(PolarBarnesHut_base BASE NO)
+create_target(PolarBarnesHut_base BASE NO ${ENABLE_PERFORMANCE_METRICS} ${ENABLE_MICRO_PERFORMANCE_METRICS})
 
 # OPT optimization level
-create_target(PolarBarnesHut_opt OPT NO)
+create_target(PolarBarnesHut_opt OPT NO ${ENABLE_PERFORMANCE_METRICS} ${ENABLE_MICRO_PERFORMANCE_METRICS})
 
 # MAX optimization level
-create_target(PolarBarnesHut_max MAX NO)
+create_target(PolarBarnesHut_max MAX NO ${ENABLE_PERFORMANCE_METRICS} ${ENABLE_MICRO_PERFORMANCE_METRICS})
 
 
 
@@ -294,15 +308,17 @@ message(STATUS "=== Build Configuration Summary ===")
 message(STATUS "Architecture: ${CMAKE_SYSTEM_PROCESSOR}")
 message(STATUS "Compiler: ${CMAKE_CXX_COMPILER_ID}")
 message(STATUS "FLOP Counter: ${ENABLE_FLOP_COUNTER}")
+message(STATUS "Performance Metrics: ${ENABLE_PERFORMANCE_METRICS}")
+message(STATUS "Micro Performance Metrics: ${ENABLE_MICRO_PERFORMANCE_METRICS}")
 message(STATUS "")
 message(STATUS "Created 3 targets:")
 if(ENABLE_FLOP_COUNTER)
     message(STATUS "  - PolarBarnesHut_base_flop (no optimization, vectorization disabled)")
-    message(STATUS "  - PolarBarnesHut_opt_flop (-O3)")
+    message(STATUS "  - PolarBarnesHut_opt_flop (-O3, vectorization disabled)")
     message(STATUS "  - PolarBarnesHut_max_flop (-O3 -march=native, ...)")
 endif()
 message(STATUS "  - PolarBarnesHut_base (no optimization, vectorization disabled)")
-message(STATUS "  - PolarBarnesHut_opt (-O3)")
+message(STATUS "  - PolarBarnesHut_opt (-O3, vectorization disabled)")
 message(STATUS "  - PolarBarnesHut_max (-O3 -march=native, ...)")
 message(STATUS "")
 if(ENABLE_ASSEMBLY_OUTPUT)
