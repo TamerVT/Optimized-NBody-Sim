@@ -6,7 +6,6 @@
 #include <math.h>
 #include <vector>
 
-
 #include "argparse/argparse.h"
 
 #include "main.h"
@@ -21,19 +20,14 @@ extern "C" {
     #include "bh_v5.h"
     #include "bh_v6.h"
     #include "bh_v7.h"
-    #include "bh_v8.h"
     #include "bh_v9.h"
     #include "bh_v10.h"
     #include "flop_counter.h"
     #include "byte_counter.h"
     #include "brute_wrapper.h"
 }
-
-#define PERFORMANCE_METRICS
-
-#ifdef __linux__
-#include <perfcpp/event_counter.h>
-#endif
+// v8 is C++
+#include "bh_v8.h"
 
 
 BarnesHutFunc functions[] = {
@@ -197,12 +191,7 @@ int simulation(Body_cartesian *bodies,
     }
 
     #ifdef PERFORMANCE_METRICS
-    #ifdef __linux__
-    PERF_SETUP_LINUX
-    #endif
-    #ifdef __APPLE__
-    PERF_SETUP_APPLE
-    #endif
+    PERF_COUNTER_SETUP(simulation);
     #endif
 
     for (int i=0; i<num_iterations; i++){
@@ -211,29 +200,18 @@ int simulation(Body_cartesian *bodies,
         #endif
 
         #ifdef PERFORMANCE_METRICS
-        #ifdef __linux__
-        PERF_START_LINUX
-        #endif
-        #ifdef __APPLE__
-        PERF_START_APPLE
-        #endif
+        PERF_START(simulation);
         #endif
 
         func(bodies, n, fr_a, fphi_a, ftheta_a);
 
 
         #ifdef PERFORMANCE_METRICS
-        #ifdef __linux__
-        PERF_STOP_LINUX
-        #endif
-        #ifdef __APPLE__
-        PERF_STOP_APPLE
-        #endif
-
+        PERF_STOP(simulation);
 
         PerformanceMetrics metrics;
-        metrics.cycles = cycles_value;
-        metrics.instructions = instructions_value;
+        metrics.cycles = PERF_GET_CYCLES(simulation);
+        metrics.instructions = PERF_GET_INSTRUCTIONS(simulation);
         perf_metrics[i] = metrics;
         #endif
 
@@ -398,6 +376,8 @@ void print_perf_metrics(std::vector<PerformanceMetrics> perf_metrics) {
 }
 
 int main(int argc, const char **argv) {
+    // initialize kperf once
+    PERF_INIT_APPLE_COUNTER;
 
     // use int for bool as argparse expects sizeof(int)
     // nasty bugs otherwise
@@ -407,7 +387,7 @@ int main(int argc, const char **argv) {
     int num_iterations = 1;
     const char *path = NULL;
     const char *implementation = NULL;
-    
+
     int print_implementations = false;
 
     struct argparse_option options[] = {

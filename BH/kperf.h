@@ -886,10 +886,9 @@ struct Events
     uint32_t classes;
     bool init;
     bool worked;
-} Events_default = {{0}, {0}, {0}, {0}, sizeof(profile_events) / sizeof(event_alias), false, false, false};
-
+};
 // #define EVENT_INIT {{0}, {0}, {0}, {0}, sizeof(profile_events) / sizeof(event_alias), false, false}
-static struct Events events;
+static struct Events events = {{0}, {0}, {0}, {0}, sizeof(profile_events) / sizeof(event_alias), false, false, false};
 
 static bool kperf_init(void)
 {
