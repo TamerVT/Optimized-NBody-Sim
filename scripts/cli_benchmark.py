@@ -85,6 +85,21 @@ class BenchmarkRunner:
         """Parse the output from the binary"""
         lines = output.strip().split('\n')
 
+        # Find the line with ===== and start parsing from there
+        start_parsing = False
+        relevant_lines = []
+
+        for line in lines:
+            if '=====' in line:
+                start_parsing = True
+                continue
+            if start_parsing:
+                relevant_lines.append(line)
+
+        # If no ===== found, use all lines (backward compatibility)
+        if not relevant_lines:
+            relevant_lines = lines
+
         cycles = []
         instructions = []
         avg_flops = None
@@ -92,7 +107,7 @@ class BenchmarkRunner:
         # Parse individual cycle/instruction lines
         cycle_pattern = re.compile(r'Cycles:\s*(\d+),\s*Instructions:\s*(\d+)')
 
-        for line in lines:
+        for line in relevant_lines:
             match = cycle_pattern.search(line)
             if match:
                 cycles.append(int(match.group(1)))
@@ -100,7 +115,7 @@ class BenchmarkRunner:
 
         # Parse average flops line
         flops_pattern = re.compile(r'Average flops over \d+ iterations:\s*([\d.]+)')
-        for line in lines:
+        for line in relevant_lines:
             match = flops_pattern.search(line)
             if match:
                 avg_flops = float(match.group(1))

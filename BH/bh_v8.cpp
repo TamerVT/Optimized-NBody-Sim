@@ -10,6 +10,13 @@
 #include "byte_counter.h"
 #include <string.h>
 
+// Global accumulator variables for force calculation performance
+#ifdef MICRO_PERFORMANCE_METRICS
+static long force_calculation_cycles_total = 0;
+static long force_calculation_instructions_total = 0;
+PERF_COUNTER_SETUP(force_calculation_single);
+#endif
+
 #if defined(__SSE2__) || defined(__aarch64__)
     #include <simde/x86/avx2.h>
     #include <simde/x86/fma.h>
@@ -260,9 +267,20 @@ static void polar_force_packed_linearized(const LinearNode *node,
                                          simde__m256d sin_phi, simde__m256d cos_phi,
                                          simde__m256d sin_theta, simde__m256d cos_theta) {
 
+    #ifdef MICRO_PERFORMANCE_METRICS
+    PERF_START(force_calculation_single);
+    #endif
+
     double node_mass_scalar = node->mass;
     FLOP(1);
-    if (node_mass_scalar == 0.0) return;
+    if (node_mass_scalar == 0.0) {
+        #ifdef MICRO_PERFORMANCE_METRICS
+        PERF_STOP(force_calculation_single);
+        force_calculation_cycles_total += PERF_GET_CYCLES(force_calculation_single);
+        force_calculation_instructions_total += PERF_GET_INSTRUCTIONS(force_calculation_single);
+        #endif
+        return;
+    }
 
     FLOP(1);
     const simde__m256d G_node_mass_vec = simde_mm256_set1_pd(G * node_mass_scalar);
@@ -311,6 +329,12 @@ static void polar_force_packed_linearized(const LinearNode *node,
     *f_r_accum = simde_mm256_blendv_pd(*f_r_accum, simde_mm256_add_pd(*f_r_accum, force_r), mask);
     *f_phi_accum = simde_mm256_blendv_pd(*f_phi_accum, simde_mm256_add_pd(*f_phi_accum, force_phi), mask);
     *f_theta_accum = simde_mm256_blendv_pd(*f_theta_accum, simde_mm256_add_pd(*f_theta_accum, force_theta), mask);
+
+    #ifdef MICRO_PERFORMANCE_METRICS
+    PERF_STOP(force_calculation_single);
+    force_calculation_cycles_total += PERF_GET_CYCLES(force_calculation_single);
+    force_calculation_instructions_total += PERF_GET_INSTRUCTIONS(force_calculation_single);
+    #endif
 }
 
 // Optimized recursive traversal using linearized tree
@@ -475,7 +499,7 @@ static inline bool is_leaf(PolarNode_v6 *node) {
 }
 
 
-static double compute_node_actual_size_from_bounds(double r_min_node, double r_max_node,
+static inline double compute_node_actual_size_from_bounds(double r_min_node, double r_max_node,
                                                    double p_min_node, double p_max_node,
                                                    double t_min_node, double t_max_node) {
     FLOP(1);
@@ -611,11 +635,16 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
     #ifdef MICRO_PERFORMANCE_METRICS
     PERF_INIT_APPLE_COUNTER;
 
+    // Reset force calculation accumulators for this run
+    force_calculation_cycles_total = 0;
+    force_calculation_instructions_total = 0;
+
     // Setup performance counters
     PERF_COUNTER_SETUP(tree_build);
     PERF_COUNTER_SETUP(tree_traversal);
     PERF_COUNTER_SETUP(memory_setup);
     PERF_COUNTER_SETUP(preprocessing);
+    PERF_COUNTER_SETUP(post_processing);
 
     // =================== MEMORY SETUP PHASE ===================
     PERF_START(memory_setup);
@@ -770,22 +799,10 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
     }
     #ifdef MICRO_PERFORMANCE_METRICS
     PERF_STOP(tree_traversal);
-
-    // =================== PRINT PERFORMANCE METRICS ===================
-    printf("=== BH_V8 Performance Metrics ===\n");
-    PERF_PRINT_COUNTER(memory_setup, "Memory Setup    ");
-    PERF_PRINT_COUNTER(tree_build, "Tree Building   ");
-    PERF_PRINT_COUNTER(preprocessing, "Preprocessing   ");
-    PERF_PRINT_COUNTER(tree_traversal, "Tree Traversal  ");
-
-    long total_cycles = PERF_GET_CYCLES(memory_setup) + PERF_GET_CYCLES(tree_build) +
-                       PERF_GET_CYCLES(preprocessing) + PERF_GET_CYCLES(tree_traversal);
-    long total_instructions = PERF_GET_INSTRUCTIONS(memory_setup) + PERF_GET_INSTRUCTIONS(tree_build) +
-                             PERF_GET_INSTRUCTIONS(preprocessing) + PERF_GET_INSTRUCTIONS(tree_traversal);
-
-    printf("Total           - Cycles: %ld, Instructions: %ld\n", total_cycles, total_instructions);
-    printf("===================================\n");
+    PERF_START(post_processing);
     #endif
+
+
 
     // =================== CLEANUP ===================
     free_linearized_tree(&linear_tree);
@@ -818,6 +835,54 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
     free(temp_fr);
     free(temp_fphi);
     free(temp_ftheta);
+
+    #ifdef MICRO_PERFORMANCE_METRICS
+    PERF_STOP(post_processing);
+    // =================== PRINT PERFORMANCE METRICS ===================
+    printf("=== BH_V8 Performance Metrics ===\n");
+
+    long total_cycles = PERF_GET_CYCLES(memory_setup) + PERF_GET_CYCLES(tree_build) +
+                       PERF_GET_CYCLES(preprocessing) + PERF_GET_CYCLES(tree_traversal) +
+                       PERF_GET_CYCLES(post_processing);
+    long total_instructions = PERF_GET_INSTRUCTIONS(memory_setup) + PERF_GET_INSTRUCTIONS(tree_build) +
+                             PERF_GET_INSTRUCTIONS(preprocessing) + PERF_GET_INSTRUCTIONS(tree_traversal) +
+                             PERF_GET_INSTRUCTIONS(post_processing);
+
+    double memory_cycles_pct = (double)PERF_GET_CYCLES(memory_setup) / total_cycles * 100.0;
+    double build_cycles_pct = (double)PERF_GET_CYCLES(tree_build) / total_cycles * 100.0;
+    double preproc_cycles_pct = (double)PERF_GET_CYCLES(preprocessing) / total_cycles * 100.0;
+    double traversal_cycles_pct = (double)PERF_GET_CYCLES(tree_traversal) / total_cycles * 100.0;
+    double postproc_cycles_pct = (double)PERF_GET_CYCLES(post_processing) / total_cycles * 100.0;
+
+    double memory_instr_pct = (double)PERF_GET_INSTRUCTIONS(memory_setup) / total_instructions * 100.0;
+    double build_instr_pct = (double)PERF_GET_INSTRUCTIONS(tree_build) / total_instructions * 100.0;
+    double preproc_instr_pct = (double)PERF_GET_INSTRUCTIONS(preprocessing) / total_instructions * 100.0;
+    double traversal_instr_pct = (double)PERF_GET_INSTRUCTIONS(tree_traversal) / total_instructions * 100.0;
+    double postproc_instr_pct = (double)PERF_GET_INSTRUCTIONS(post_processing) / total_instructions * 100.0;
+
+    // Calculate force calculation percentage relative to tree traversal
+    double force_calc_cycles_wrt_traversal = PERF_GET_CYCLES(tree_traversal) > 0 ?
+        (double)force_calculation_cycles_total / PERF_GET_CYCLES(tree_traversal) * 100.0 : 0.0;
+    double force_calc_instr_wrt_traversal = PERF_GET_INSTRUCTIONS(tree_traversal) > 0 ?
+        (double)force_calculation_instructions_total / PERF_GET_INSTRUCTIONS(tree_traversal) * 100.0 : 0.0;
+
+    printf("Memory Setup     - Cycles: %ld (%.1f%%), Instructions: %ld (%.1f%%)\n",
+           PERF_GET_CYCLES(memory_setup), memory_cycles_pct, PERF_GET_INSTRUCTIONS(memory_setup), memory_instr_pct);
+    printf("Tree Building    - Cycles: %ld (%.1f%%), Instructions: %ld (%.1f%%)\n",
+           PERF_GET_CYCLES(tree_build), build_cycles_pct, PERF_GET_INSTRUCTIONS(tree_build), build_instr_pct);
+    printf("Preprocessing    - Cycles: %ld (%.1f%%), Instructions: %ld (%.1f%%)\n",
+           PERF_GET_CYCLES(preprocessing), preproc_cycles_pct, PERF_GET_INSTRUCTIONS(preprocessing), preproc_instr_pct);
+    printf("Tree Traversal   - Cycles: %ld (%.1f%%), Instructions: %ld (%.1f%%)\n",
+           PERF_GET_CYCLES(tree_traversal), traversal_cycles_pct, PERF_GET_INSTRUCTIONS(tree_traversal), traversal_instr_pct);
+    printf("  Force Calc     - Cycles: %ld (%.1f%% of traversal), Instructions: %ld (%.1f%% of traversal)\n",
+           force_calculation_cycles_total, force_calc_cycles_wrt_traversal,
+           force_calculation_instructions_total, force_calc_instr_wrt_traversal);
+    printf("Post Processing  - Cycles: %ld (%.1f%%), Instructions: %ld (%.1f%%)\n",
+              PERF_GET_CYCLES(post_processing), postproc_cycles_pct, PERF_GET_INSTRUCTIONS(post_processing), postproc_instr_pct);
+
+    printf("Total           - Cycles: %ld, Instructions: %ld\n", total_cycles, total_instructions);
+    printf("===================================\n");
+    #endif
 
 
     #if DEBUG

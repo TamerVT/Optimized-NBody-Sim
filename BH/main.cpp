@@ -56,7 +56,7 @@ int num_implementations = ARRAY_SIZE(functions);
 // v5: v4 + unrolled precomputation + larger block size
 // v6: v5 + precompute boundary box
 // v7: v6 + is_leaf flag + some prefetching
-// v8: v7 + BFS'ed tree
+// v8: v7 + BFS'ed tree + micro benchmark + C++
 // v9: v8 but scalar
 // v10: v8 + vectorized tree insert
 const char *names[] = {
