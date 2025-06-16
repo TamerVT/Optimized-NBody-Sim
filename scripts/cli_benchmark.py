@@ -137,6 +137,12 @@ def format_number(num: float) -> str:
     else:
         return f"{num:.0f}"
 
+def natural_sort_key(text: str):
+    """Generate a key for natural sorting that handles numbers properly"""
+    def convert(part):
+        return int(part) if part.isdigit() else part.lower()
+    return [convert(c) for c in re.split(r'(\d+)', text)]
+
 def format_percentage(value: float, reference: float) -> str:
     """Format percentage change"""
     if reference == 0:
@@ -156,9 +162,9 @@ def print_results_table(results: List[BenchmarkResult]):
     for result in results:
         results_by_bodies[result.n_bodies].append(result)
 
-    # Sort each group by implementation name for consistent ordering
+    # Sort each group by implementation name for consistent ordering (natural sort)
     for body_count in results_by_bodies:
-        results_by_bodies[body_count].sort(key=lambda x: x.implementation)
+        results_by_bodies[body_count].sort(key=lambda x: natural_sort_key(x.implementation))
 
     print("\n" + "="*130)
     print("BENCHMARK RESULTS BY IMPLEMENTATION")
