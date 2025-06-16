@@ -468,20 +468,15 @@ PolarNode_v10 *new_pnode_v10(void)
 void polar_insert_vectorized(PolarNode_v10 *root,  double xcomp, double ycomp, double zcomp, double m, int body_idx)
 {
     FLOP(0);
-
-    double result[4];
+    simde__m256d multipliers = simde_mm256_set_pd(0.0, 1.0, 2.0, 4.0);
     simde__m256d min = simde_mm256_load_pd(&root->r_min);
     simde__m256d max = simde_mm256_load_pd(&root->r_max);
     simde__m256d added = simde_mm256_add_pd(min, max);
     simde__m256d mid = simde_mm256_mul_pd(added, simde_mm256_set1_pd(0.5));
-    simde_mm256_store_pd(result, mid);
     if (!root->is_internal) {                  /* first subdivision            */
-        // simde__m256d coords = _mm256_load_pd(root);
-        // simde__m256d r2 = _mm256_mul_pd(coords, coords);
-        // simde__m256d shuffled = _mm256_permute4x64_pd(r2, _MM_SHUFFLE(3, 0, 1, 2));
-        // simde__m256d hadd = _mm256_hadd_pd(r2, shuffled);
-
         double r = sqrt(root->com_xcomp*root->com_xcomp + root->com_ycomp*root->com_ycomp + root->com_zcomp*root->com_zcomp);
+
+        
         double theta = atan2(root->com_ycomp, root->com_xcomp);
         double phi = acos(root->com_zcomp/r);
 
@@ -491,6 +486,10 @@ void polar_insert_vectorized(PolarNode_v10 *root,  double xcomp, double ycomp, d
 
         PolarNode_v10 *c = new_pnode_v10();
         simde__m256d cmp_res = simde_mm256_cmp_pd(rthetaphi, mid, SIMDE_CMP_LT_OQ);
+
+        simde__m256d node_index_intermediate = simde_mm256_andnot_pd(cmp_res, multipliers);
+        int oldq = node_index_intermediate[0] + node_index_intermediate[1] + node_index_intermediate[2];
+
 
         simde__m256d new_mins = simde_mm256_blendv_pd(mid, min, cmp_res);
         simde__m256d new_maxs = simde_mm256_blendv_pd(max, mid, cmp_res);
@@ -507,39 +506,28 @@ void polar_insert_vectorized(PolarNode_v10 *root,  double xcomp, double ycomp, d
         double actual_size_c_old = compute_node_actual_size_from_bounds(c->r_min, c->r_max, c->p_min, c->p_max, c->t_min, c->t_max);
         c->size_sq = actual_size_c_old * actual_size_c_old; FLOP(1); // Squaring
 
-        int oldq = 0;
-
-    
-
-        if (r >= result[0]) { oldq += 4; }
-
-        if (theta >= result[1]) { oldq += 2; }
-
-        if (phi >= result[2]) { oldq += 1; }
 
         root->child[oldq] = c;
         root->is_internal = true;
         root->body_index = -1; 
     }
 
-    // int q = quadrant_polar(root, body->x, body->y, body->z);
     double r = sqrt(xcomp*xcomp + ycomp*ycomp + zcomp*zcomp);
+
     double theta = atan2(ycomp, xcomp);
     double phi = acos(zcomp/r);
 
 
     simde__m256d rthetaphi = simde_mm256_set_pd(0.0, phi, theta, r);
+    simde__m256d cmp_res = simde_mm256_cmp_pd(rthetaphi, mid, SIMDE_CMP_LT_OQ);
 
-    int q = 0;
-    if (r >= result[0]) { q += 4; }
+    simde__m256d node_index_intermediate = simde_mm256_andnot_pd(cmp_res, multipliers);
+    int q = node_index_intermediate[0] + node_index_intermediate[1] + node_index_intermediate[2];
 
-    if (theta >= result[1]) { q += 2; }
-
-    if (phi >= result[2]) { q += 1; }
+ 
 
     if (root->child[q] == NULL) {
         PolarNode_v10 *c = new_pnode_v10();
-        simde__m256d cmp_res = simde_mm256_cmp_pd(rthetaphi, mid, SIMDE_CMP_LT_OQ);
     
         simde__m256d new_mins = simde_mm256_blendv_pd(mid, min, cmp_res);
         simde__m256d new_maxs = simde_mm256_blendv_pd(max, mid, cmp_res);
