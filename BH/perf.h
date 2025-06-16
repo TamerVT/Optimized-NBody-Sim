@@ -22,11 +22,10 @@
 // CPUs may have diff #registers, may not report errors and simply return zero
 #ifdef __linux__
 #define PERF_DEFINE_LINUX_COUNTER(name) \
-    auto counter_definitions = perf::CounterDefinition{}; \
-    counter_definitions.add("FP_ARITH_INST_RETIRED.SCALAR_DOUBLE", 0x5301c7);\
     auto name##_config = perf::Config{}; \
     name##_config.is_debug(false); \
     perf::CounterDefinition name##_counters = perf::CounterDefinition{}; \
+    name##_counters.add("FP_ARITH_INST_RETIRED.SCALAR_DOUBLE", 0x5301c7);\
     perf::EventCounter name##_counter = perf::EventCounter{ name##_counters, name##_config }; \
     try { \
         name##_counter.add({"instructions", "cycles", "branches", "branch-misses"}, perf::EventCounter::Schedule::Separate); \
