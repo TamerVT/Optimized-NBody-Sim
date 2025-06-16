@@ -26,6 +26,16 @@
     name##_config.is_debug(false); \
     perf::CounterDefinition name##_counters = perf::CounterDefinition{}; \
     name##_counters.add("FP_ARITH_INST_RETIRED.SCALAR_DOUBLE", 0x5301c7);\
+    name##_counters.add("FP_ARITH_INST_RETIRED.SCALAR_SINGLE", 0x5302c7);\
+    name##_counters.add("FP_ARITH_INST_RETIRED.128B_PACKED_DOUBLE", 0x5304c7);\
+    name##_counters.add("FP_ARITH_INST_RETIRED.128B_PACKED_SINGLE", 0x5308c7);\
+    name##_counters.add("FP_ARITH_INST_RETIRED.256B_PACKED_DOUBLE", 0x5310c7);\
+    name##_counters.add("FP_ARITH_INST_RETIRED.256B_PACKED_SINGLE", 0x5320c7);\
+    name##_counters.add("FP_ARITH_INST_RETIRED.512B_PACKED_DOUBLE", 0x5340c7);\
+    name##_counters.add("FP_ARITH_INST_RETIRED.512B_PACKED_SINGLE", 0x5380c7);\
+    name##_counters.add("flops", "FP_ARITH_INST_RETIRED.SCALAR_DOUBLE + FP_ARITH_INST_RETIRED.SCALAR_SINGLE + \
+        2 * FP_ARITH_INST_RETIRED.128B_PACKED_DOUBLE + 4 * FP_ARITH_INST_RETIRED.128B_PACKED_SINGLE + 4 * FP_ARITH_INST_RETIRED.256B_PACKED_DOUBLE + \
+        8 * FP_ARITH_INST_RETIRED.256B_PACKED_SINGLE + 8 * FP_ARITH_INST_RETIRED.512B_PACKED_DOUBLE + 16 * FP_ARITH_INST_RETIRED.512B_PACKED_SINGLE"); \
     perf::EventCounter name##_counter = perf::EventCounter{ name##_counters, name##_config }; \
     try { \
         name##_counter.add({"instructions", "cycles", "branches", "branch-misses"}, perf::EventCounter::Schedule::Separate); \
@@ -33,7 +43,7 @@
         std::cerr << #name << " " << e.what() << std::endl; \
     } \
     try { \
-        name##_counter.add("FP_ARITH_INST_RETIRED.SCALAR_DOUBLE", perf::EventCounter::Schedule::Separate); \
+        name##_counter.add("flops", perf::EventCounter::Schedule::Separate); \
     } catch (std::runtime_error& e) { \
         std::cerr << #name << " " << e.what() << std::endl; \
     }
@@ -59,11 +69,11 @@
                 const auto result = name##_counter.result(); \
                 const auto cycles = result.get("cycles"); \
                 const auto instructions = result.get("instructions"); \
-                const auto flops = result.get("FP_ARITH_INST_RETIRED.SCALAR_DOUBLE"); \
+                const auto flops = result.get("flops"); \
                 if (flops) { \
                     name##_flops = flops.value(); \
                 } else { \
-                    std::cerr << #name " counter 'FP_ARITH_INST_RETIRED.SCALAR_DOUBLE' not available." << std::endl; \
+                    std::cerr << #name " counter 'flops' not available." << std::endl; \
                 } \
                 if (cycles && instructions) { \
                     name##_cycles = cycles.value(); \
