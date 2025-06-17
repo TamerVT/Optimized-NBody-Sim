@@ -33,12 +33,10 @@
     name##_counters.add("FP_ARITH_INST_RETIRED.256B_PACKED_SINGLE", 0x5320c7);\
     name##_counters.add("FP_ARITH_INST_RETIRED.512B_PACKED_DOUBLE", 0x5340c7);\
     name##_counters.add("FP_ARITH_INST_RETIRED.512B_PACKED_SINGLE", 0x5380c7);\
-    name##_counters.add("flops", "FP_ARITH_INST_RETIRED.SCALAR_DOUBLE + FP_ARITH_INST_RETIRED.SCALAR_SINGLE + \
-        2 * FP_ARITH_INST_RETIRED.128B_PACKED_DOUBLE + 4 * FP_ARITH_INST_RETIRED.128B_PACKED_SINGLE + 4 * FP_ARITH_INST_RETIRED.256B_PACKED_DOUBLE + \
-        8 * FP_ARITH_INST_RETIRED.256B_PACKED_SINGLE + 8 * FP_ARITH_INST_RETIRED.512B_PACKED_DOUBLE + 16 * FP_ARITH_INST_RETIRED.512B_PACKED_SINGLE"); \
+    name##_counters.add("flops", "FP_ARITH_INST_RETIRED.SCALAR_DOUBLE+2*FP_ARITH_INST_RETIRED.128B_PACKED_DOUBLE+4*FP_ARITH_INST_RETIRED.256B_PACKED_DOUBLE"); \
     perf::EventCounter name##_counter = perf::EventCounter{ name##_counters, name##_config }; \
     try { \
-        name##_counter.add({"instructions", "cycles", "branches", "branch-misses"}, perf::EventCounter::Schedule::Separate); \
+        name##_counter.add(std::vector<std::string>{"instructions", "cycles"}, perf::EventCounter::Schedule::Separate); \
     } catch (std::runtime_error& e) { \
         std::cerr << #name << " " << e.what() << std::endl; \
     } \
