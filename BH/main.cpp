@@ -224,6 +224,7 @@ int simulation(Body_cartesian *bodies,
         PerformanceMetrics metrics;
         metrics.cycles = PERF_GET_CYCLES(simulation);
         metrics.instructions = PERF_GET_INSTRUCTIONS(simulation);
+        metrics.flops = PERF_GET_FLOPS(simulation);
         perf_metrics[i] = metrics;
         #endif
 
@@ -420,7 +421,7 @@ void write_bodies_to_csv(const char *filename, const Body_cartesian *bodies, int
 
 void print_perf_metrics(std::vector<PerformanceMetrics> perf_metrics) {
     for (const auto &metrics : perf_metrics) {
-        printf("Cycles: %lu, Instructions: %lu\n", metrics.cycles, metrics.instructions);
+        printf("Cycles: %lu, Instructions: %lu, Flops (Performance Counter): %lu\n", metrics.cycles, metrics.instructions, metrics.flops);
     }
 }
 
