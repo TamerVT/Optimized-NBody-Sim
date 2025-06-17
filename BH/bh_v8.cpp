@@ -17,6 +17,8 @@ static long force_calculation_instructions_total = 0;
 PERF_COUNTER_SETUP(force_calculation_single);
 #endif
 
+#define DEBUG 0
+
 #if defined(__SSE2__) || defined(__aarch64__)
     #include <simde/x86/avx2.h>
     #include <simde/x86/fma.h>
@@ -26,6 +28,13 @@ PERF_COUNTER_SETUP(force_calculation_single);
     #warning SSE2/NEON support is not available. Code will not compile.
 #endif
 
+static void print_m256d(const char* name, simde__m256d vec) {
+    double data[4];
+    simde_mm256_storeu_pd(data, vec); // Store the vector data into an array
+
+    printf("%s: [%.10f, %.4f, %.4f, %.4f]\n",
+           name, data[0], data[1], data[2], data[3]);
+}
 
 typedef struct {
     char *memory;
@@ -33,29 +42,6 @@ typedef struct {
     size_t offset;
 } Arena;
 
-
-typedef struct PolarNode_v6 {
-    double mass;
-    double com_xcomp, com_ycomp, com_zcomp;
-    double size_sq;
-    struct PolarNode_v6 *child[8];
-    uint32_t body_index; // 2^32 should be enoug bodies
-    uint8_t is_leaf; // 1 if leaf, 0 if internal node
-    double r_min, r_max;
-    // next cache line on Apple Silicon
-    double t_min, t_max;
-    double p_min, p_max;
-} PolarNode_v6; // << Use this name internally in bh_v6.c
-
-void free_tree_v6(PolarNode_v6 *node) {
-    if (!node) return;
-    for (int i = 0; i < 8; ++i) {
-        if (node->child[i]) {
-            free_tree_v6(node->child[i]);
-        }
-    }
-    free(node);
-}
 
 #define INVALID_NODE_IDX UINT32_MAX
 
@@ -75,7 +61,7 @@ typedef struct {
     uint32_t root_idx; // usually 0
 } LinearizedTree;
 
-#define DEBUG 0
+
 #define THETA2 0.25
 
 #define BLOCK_SIZE 4      //should be multiple of 4 (or vector size of platform)
@@ -307,6 +293,23 @@ static void polar_force_packed_linearized(const LinearNode *node,
     const simde__m256d inv_r_force = simde_mm256_sqrt_pd(inv_r_force_sq);
     const simde__m256d inv_r_force_cubed = simde_mm256_mul_pd(inv_r_force, inv_r_force_sq);
 
+    #if DEBUG
+    print_m256d("r_sq_force", r_sq_force);
+    print_m256d("inv_r_force_cubed", inv_r_force_cubed);
+    print_m256d("inv_r_force", inv_r_force);
+    print_m256d("inv_r_force_cubed", inv_r_force_cubed);
+    #endif
+
+
+    // Use _mm256_cvtpd_ps to convert to float if acceptable
+    // simde__m128 r_sq_force_f = simde_mm256_cvtpd_ps(r_sq_force); // convert 4 doubles to 4 floats
+    // simde__m128 inv_sqrt = simde_mm_rsqrt_ps(r_sq_force_f);      // fast inverse sqrt
+    // simde__m128 inv_cubed = simde_mm_mul_ps(inv_sqrt, simde_mm_mul_ps(inv_sqrt, inv_sqrt)); // ^(3/2)
+
+    // Convert back to double
+    // simde__m256d inv_r_force_cubed = simde_mm256_cvtps_pd(inv_cubed);
+
+
     FLOP(2*4);
     const simde__m256d common_force_factor = simde_mm256_mul_pd(G_node_mass_vec,
                                                                 simde_mm256_mul_pd(particle_masses, inv_r_force_cubed));
@@ -314,6 +317,11 @@ static void polar_force_packed_linearized(const LinearNode *node,
     const simde__m256d force_x_cart = simde_mm256_mul_pd(common_force_factor, dx);
     const simde__m256d force_y_cart = simde_mm256_mul_pd(common_force_factor, dy);
     const simde__m256d force_z_cart = simde_mm256_mul_pd(common_force_factor, dz);
+
+    #if DEBUG
+    print_m256d("common_force_factor", common_force_factor);
+    print_m256d("force_x_cart", force_x_cart);
+    #endif
 
     FLOP(4* (4+8) );
     const simde__m256d Fxy_proj = simde_mm256_fmadd_pd(force_y_cart, sin_phi,
@@ -325,10 +333,20 @@ static void polar_force_packed_linearized(const LinearNode *node,
     const simde__m256d force_theta = simde_mm256_fnmadd_pd(force_z_cart, sin_theta,
                                                           simde_mm256_mul_pd(Fxy_proj, cos_theta));
 
+    #if DEBUG
+    print_m256d("Fxy_proj", Fxy_proj);
+    print_m256d("force_r", force_r);
+    print_m256d("force_phi", force_phi);
+    #endif
+
     FLOP(3*4);
     *f_r_accum = simde_mm256_blendv_pd(*f_r_accum, simde_mm256_add_pd(*f_r_accum, force_r), mask);
     *f_phi_accum = simde_mm256_blendv_pd(*f_phi_accum, simde_mm256_add_pd(*f_phi_accum, force_phi), mask);
     *f_theta_accum = simde_mm256_blendv_pd(*f_theta_accum, simde_mm256_add_pd(*f_theta_accum, force_theta), mask);
+
+    #if DEBUG
+    print_m256d("f_r_accum", *f_r_accum);
+    #endif
 
     #ifdef MICRO_PERFORMANCE_METRICS
     PERF_STOP(force_calculation_single);
@@ -344,8 +362,13 @@ static void recurse_linearized(const LinearizedTree *tree, uint32_t node_idx,
                               simde__m256d *f_x, simde__m256d *f_y, simde__m256d *f_z,
                               simde__m256d sin_phi, simde__m256d cos_phi,
                               simde__m256d sin_theta, simde__m256d cos_theta) {
+    #if DEBUG
+    printf("=========\n");
+    print_m256d("mask", mask);
+    printf("simde_mm256_movemask_pd(mask): %d\n", simde_mm256_movemask_pd(mask));
+    #endif
 
-    if (node_idx == INVALID_NODE_IDX || simde_mm256_movemask_pd(mask) == 0x0) {
+    if (node_idx == INVALID_NODE_IDX) {
         return;
     }
 
@@ -371,13 +394,27 @@ static void recurse_linearized(const LinearizedTree *tree, uint32_t node_idx,
     simde__m256d interact_mask = !node->child_count ? mask :
                                 simde_mm256_and_pd(mask, mac_satisfied);
 
+    #if DEBUG
+    print_m256d("mac_satisfied", mac_satisfied);
+    printf("!node->child_count: %d\n",!node->child_count);
+    print_m256d("interact_mask", interact_mask);
+    printf("simde_mm256_movemask_pd(interact_mask): %d\n",simde_mm256_movemask_pd(interact_mask));
+    #endif
+
     if (simde_mm256_movemask_pd(interact_mask) != 0x0) {
         polar_force_packed_linearized(node, x, y, z, m, interact_mask,
                                      f_x, f_y, f_z, sin_phi, cos_phi, sin_theta, cos_theta);
     }
 
     if (node->child_count) {
+        #if DEBUG
+        printf("Node has children, proceeding with recursion.\n");
+        #endif
         simde__m256d recurse_mask = simde_mm256_andnot_pd(mac_satisfied, mask);
+        #if DEBUG
+        print_m256d("recurse_mask", recurse_mask);
+        printf("simde_mm256_movemask_pd(recurse_mask): %d\n", simde_mm256_movemask_pd(recurse_mask));
+        #endif
         if (simde_mm256_movemask_pd(recurse_mask) != 0x0) {
 
             // prefetch children nodes
@@ -435,6 +472,16 @@ static void traverse_packed_linearized(const LinearizedTree *tree, int start_bod
     simde_mm256_store_pd(&f_x[start_body_idx], f_x_vec);
     simde_mm256_store_pd(&f_y[start_body_idx], f_y_vec);
     simde_mm256_store_pd(&f_z[start_body_idx], f_z_vec);
+}
+
+static void free_tree_v6(PolarNode_v6 *node) {
+    if (!node) return;
+    for (int i = 0; i < 8; ++i) {
+        if (node->child[i]) {
+            free_tree_v6(node->child[i]);
+        }
+    }
+    free(node);
 }
 
 PolarNode_v6 *new_pnode_v6(void)
@@ -593,15 +640,7 @@ static void polar_insert_v6(PolarNode_v6 *root, double xcomp, double ycomp, doub
     root->body_index = body_idx;
 }
 
-#if DEBUG
-static void print_m256d(const char* name, simde__m256d vec) {
-    double data[4];
-    simde_mm256_storeu_pd(data, vec); // Store the vector data into an array
 
-    printf("%s: [%.2f, %.2f, %.2f, %.2f]\n",
-           name, data[0], data[1], data[2], data[3]);
-}
-#endif
 
 // linearize tree by traversing with DFS
 static int linearize_tree(PolarNode_v6 *node, double *x_array, double *y_array, double *z_array, double *m_array, int *index_array) {

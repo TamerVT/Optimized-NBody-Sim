@@ -24,20 +24,6 @@ typedef struct {
     size_t offset;
 } Arena;
 
-
-typedef struct PolarNode_v6 {
-    double mass;
-    double com_xcomp, com_ycomp, com_zcomp;
-    double size_sq;
-    struct PolarNode_v6 *child[8];
-    uint32_t body_index; // 2^32 should be enoug bodies
-    uint8_t is_leaf; // 1 if leaf, 0 if internal node
-    double r_min, r_max;
-    // next cache line on Apple Silicon
-    double t_min, t_max;
-    double p_min, p_max;
-} PolarNode_v6; // << Use this name internally in bh_v6.c
-
 #define DEBUG 0
 #define THETA2 0.25
 

@@ -24,18 +24,6 @@ typedef struct {
 } Arena;
 
 
-
-typedef struct PolarNode_v6 {
-    double mass;
-    double com_xcomp, com_ycomp, com_zcomp;
-    double r_min, r_max;
-    double t_min, t_max;
-    double p_min, p_max;
-    double size_sq; // <<< The field specific to v6
-    struct PolarNode_v6 *child[8];
-    int body_index;
-} PolarNode_v6; // << Use this name internally in bh_v6.c
-
 #define DEBUG 0
 #define THETA2 0.25
 

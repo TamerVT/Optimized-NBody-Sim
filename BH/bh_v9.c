@@ -18,29 +18,6 @@ typedef struct {
 } Arena;
 
 
-typedef struct PolarNode_v6 {
-    double mass;
-    double com_xcomp, com_ycomp, com_zcomp;
-    double size_sq;
-    struct PolarNode_v6 *child[8];
-    uint32_t body_index; // 2^32 should be enoug bodies
-    uint8_t is_leaf; // 1 if leaf, 0 if internal node
-    double r_min, r_max;
-    // next cache line on Apple Silicon
-    double t_min, t_max;
-    double p_min, p_max;
-} PolarNode_v6; // << Use this name internally in bh_v6.c
-
-static void free_tree_v6(PolarNode_v6 *node) {
-    if (!node) return;
-    for (int i = 0; i < 8; ++i) {
-        if (node->child[i]) {
-            free_tree_v6(node->child[i]);
-        }
-    }
-    free(node);
-}
-
 #define INVALID_NODE_IDX UINT32_MAX
 
 typedef struct __attribute__((aligned(32))) {
@@ -281,6 +258,15 @@ static void recurse_scalar(const LinearizedTree *tree, uint32_t node_idx,
     }
 }
 
+static void free_tree_v6(PolarNode_v6 *node) {
+    if (!node) return;
+    for (int i = 0; i < 8; ++i) {
+        if (node->child[i]) {
+            free_tree_v6(node->child[i]);
+        }
+    }
+    free(node);
+}
 
 static PolarNode_v6 *new_pnode_v6(void)
 {
