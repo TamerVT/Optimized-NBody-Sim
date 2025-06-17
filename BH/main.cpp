@@ -216,6 +216,7 @@ int simulation(Body_cartesian *bodies,
         PerformanceMetrics metrics;
         metrics.cycles = PERF_GET_CYCLES(simulation);
         metrics.instructions = PERF_GET_INSTRUCTIONS(simulation);
+        metrics.flops = PERF_GET_FLOPS(simulation);
         perf_metrics[i] = metrics;
         #endif
 
@@ -375,7 +376,7 @@ Body_cartesian* read_bodies_from_file(const char *filename, int n_bodies) {
 
 void print_perf_metrics(std::vector<PerformanceMetrics> perf_metrics) {
     for (const auto &metrics : perf_metrics) {
-        printf("Cycles: %lu, Instructions: %lu\n", metrics.cycles, metrics.instructions);
+        printf("Cycles: %lu, Instructions: %lu, Flops (Performance Counter): %lu\n", metrics.cycles, metrics.instructions, metrics.flops);
     }
 }
 

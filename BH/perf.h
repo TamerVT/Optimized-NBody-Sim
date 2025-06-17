@@ -15,7 +15,7 @@
 
 // Define performance counter variables for a given counter name
 #define PERF_DEFINE_COUNTER(name) \
-    static long name##_cycles = 0, name##_instructions = 0; \
+    static long name##_cycles = 0, name##_instructions = 0, name##_flops = 0; \
     static bool name##_active = false;
 
 // Linux-specific macros, this shit is cursed af and highly dependent on hw
@@ -25,9 +25,23 @@
     auto name##_config = perf::Config{}; \
     name##_config.is_debug(false); \
     perf::CounterDefinition name##_counters = perf::CounterDefinition{}; \
+    name##_counters.add("FP_ARITH_INST_RETIRED.SCALAR_DOUBLE", 0x5301c7);\
+    name##_counters.add("FP_ARITH_INST_RETIRED.SCALAR_SINGLE", 0x5302c7);\
+    name##_counters.add("FP_ARITH_INST_RETIRED.128B_PACKED_DOUBLE", 0x5304c7);\
+    name##_counters.add("FP_ARITH_INST_RETIRED.128B_PACKED_SINGLE", 0x5308c7);\
+    name##_counters.add("FP_ARITH_INST_RETIRED.256B_PACKED_DOUBLE", 0x5310c7);\
+    name##_counters.add("FP_ARITH_INST_RETIRED.256B_PACKED_SINGLE", 0x5320c7);\
+    name##_counters.add("FP_ARITH_INST_RETIRED.512B_PACKED_DOUBLE", 0x5340c7);\
+    name##_counters.add("FP_ARITH_INST_RETIRED.512B_PACKED_SINGLE", 0x5380c7);\
+    name##_counters.add("flops", "FP_ARITH_INST_RETIRED.SCALAR_DOUBLE+2*FP_ARITH_INST_RETIRED.128B_PACKED_DOUBLE+4*FP_ARITH_INST_RETIRED.256B_PACKED_DOUBLE"); \
     perf::EventCounter name##_counter = perf::EventCounter{ name##_counters, name##_config }; \
     try { \
-        name##_counter.add({"instructions", "cycles", "branches", "branch-misses"}, perf::EventCounter::Schedule::Separate); \
+        name##_counter.add(std::vector<std::string>{"instructions", "cycles"}, perf::EventCounter::Schedule::Separate); \
+    } catch (std::runtime_error& e) { \
+        std::cerr << #name << " " << e.what() << std::endl; \
+    } \
+    try { \
+        name##_counter.add("flops", perf::EventCounter::Schedule::Separate); \
     } catch (std::runtime_error& e) { \
         std::cerr << #name << " " << e.what() << std::endl; \
     }
@@ -53,6 +67,12 @@
                 const auto result = name##_counter.result(); \
                 const auto cycles = result.get("cycles"); \
                 const auto instructions = result.get("instructions"); \
+                const auto flops = result.get("flops"); \
+                if (flops) { \
+                    name##_flops = flops.value(); \
+                } else { \
+                    std::cerr << #name " counter 'flops' not available." << std::endl; \
+                } \
                 if (cycles && instructions) { \
                     name##_cycles = cycles.value(); \
                     name##_instructions = instructions.value(); \
@@ -130,6 +150,7 @@
 
 #define PERF_GET_CYCLES(name) (name##_cycles)
 #define PERF_GET_INSTRUCTIONS(name) (name##_instructions)
+#define PERF_GET_FLOPS(name) (name##_flops)
 
 #else
 // Empty macros when performance metrics are disabled
