@@ -5,6 +5,7 @@
 #include <time.h>
 #include <math.h>
 #include <vector>
+#include <ctype.h>
 
 #include "argparse/argparse.h"
 
@@ -23,6 +24,7 @@ extern "C" {
     #include "bh_v9.h"
     #include "bh_v10.h"
     #include "bh_v11.h"
+    #include "bh_vSim.h"
     #include "flop_counter.h"
     #include "byte_counter.h"
     #include "brute_wrapper.h"
@@ -47,6 +49,7 @@ BarnesHutFunc functions[] = {
     &brute_wrapper
 
 };
+BarnesHutSim sim_function = &calculate_forces_vSim; 
 int num_implementations = ARRAY_SIZE(functions);
 
 
@@ -77,6 +80,7 @@ const char *names[] = {
     "v11",
     "exact_brute"
 };
+const char *vsim_name = "vSim";
 
 static const char *const usages[] = {
     "PolarBarnesHut -r -n <num_bodies> - run a random simulation for n bodies",
@@ -84,6 +88,7 @@ static const char *const usages[] = {
     "PolarBarnesHut -f <file> -n <num_bodies> - run a simulation from a file using n first bodies",
     "PolarBarnesHut -t - run a test simulation",
     "PolarBarnesHut -r -n <num_bodies> -i <implementation> - run a simulation using the specified implementation",
+    "PolarBarnesHut -f <file> -i vSim --output_final <path> [--output_intermediate <path> --intermediate_freq <N>] - run full N-body simulation",
     NULL,
 };
 
@@ -95,6 +100,9 @@ int get_random_bodies(int num_bodies, Body_cartesian *bodies) {
         bodies[i].y = (double)rand() / RAND_MAX;
         bodies[i].z = (double)rand() / RAND_MAX;
         bodies[i].m = (double)rand() / RAND_MAX;
+        bodies[i].vx = 0.0; 
+        bodies[i].vy = 0.0; 
+       
     }
     return 0;
 }
@@ -372,11 +380,244 @@ Body_cartesian* read_bodies_from_file(const char *filename, int n_bodies) {
     return bodies;
 }
 
+// Function to update body positions and velocities
+void update_bodies(Body_cartesian *bodies, int num_bodies, const double *fx, const double *fy, const double *fz, double dt) {
+    for (int i = 0; i < num_bodies; i++) {
+        // Update velocities: v = v + (F/m) * dt
+        bodies[i].vx += (fx[i] / bodies[i].m) * dt;
+        bodies[i].vy += (fy[i] / bodies[i].m) * dt;
+        bodies[i].vz += (fz[i] / bodies[i].m) * dt;
+        
+        // Update positions: x = x + v * dt
+        bodies[i].x += bodies[i].vx * dt;
+        bodies[i].y += bodies[i].vy * dt;
+        bodies[i].z += bodies[i].vz * dt;
+    }
+}
+
+// Function to write bodies to CSV file
+void write_bodies_to_csv(const char *filename, const Body_cartesian *bodies, int num_bodies, int timestep) {
+    FILE *file = fopen(filename, timestep == 0 ? "w" : "a");
+    if (!file) {
+        fprintf(stderr, "Failed to open output file %s\n", filename);
+        return;
+    }
+    
+    if (timestep == 0) {
+        // Write header
+        fprintf(file, "timestep,body_id,mass,x,y,z,vx,vy,vz\n");
+    }
+    
+    for (int i = 0; i < num_bodies; i++) {
+        fprintf(file, "%d,%d,%.6e,%.6e,%.6e,%.6e,%.6e,%.6e,%.6e\n",
+                timestep, i, bodies[i].m, bodies[i].x, bodies[i].y, bodies[i].z,
+                bodies[i].vx, bodies[i].vy, bodies[i].vz);
+    }
+    
+    fclose(file);
+}
+
 
 void print_perf_metrics(std::vector<PerformanceMetrics> perf_metrics) {
     for (const auto &metrics : perf_metrics) {
         printf("Cycles: %lu, Instructions: %lu\n", metrics.cycles, metrics.instructions);
     }
+}
+
+// New function to read bodies from file with simulation parameters
+Body_cartesian* read_bodies_from_file_with_params(const char *filename, int n_bodies, SimulationParams *params) {
+    FILE *file = fopen(filename, "r");
+    if (!file) {
+        perror("fopen");
+        return nullptr;
+    }
+
+    char line[512];
+    int    num_bodies, n_timesteps;
+    double dtime, epsilon, tol;
+    
+    // --- Read the header with fgets+sscanf ---
+    if (!fgets(line, sizeof(line), file) ||
+        sscanf(line, "%d", &num_bodies) != 1) {
+        fprintf(stderr, "Error: could not read num_bodies from header\n");
+        fclose(file);
+        return nullptr;
+    }
+    if (!fgets(line, sizeof(line), file) ||
+        sscanf(line, "%d", &n_timesteps) != 1) {
+        fprintf(stderr, "Error: could not read n_timesteps from header\n");
+        fclose(file);
+        return nullptr;
+    }
+    if (!fgets(line, sizeof(line), file) ||
+        sscanf(line, "%lf", &dtime) != 1) {
+        fprintf(stderr, "Error: could not read dtime from header\n");
+        fclose(file);
+        return nullptr;
+    }
+    if (!fgets(line, sizeof(line), file) ||
+        sscanf(line, "%lf", &epsilon) != 1) {
+        fprintf(stderr, "Error: could not read epsilon from header\n");
+        fclose(file);
+        return nullptr;
+    }
+    if (!fgets(line, sizeof(line), file) ||
+        sscanf(line, "%lf", &tol) != 1) {
+        fprintf(stderr, "Error: could not read tol from header\n");
+        fclose(file);
+        return nullptr;
+    }
+
+    // Store parameters
+    if (params) {
+        params->num_bodies = num_bodies;
+        params->num_timesteps = n_timesteps;
+        params->dt = dtime;
+        params->epsilon = epsilon;
+        params->tol = tol;
+    }
+
+    // Use provided n_bodies or file's num_bodies
+    if (n_bodies > 0) {
+        num_bodies = n_bodies;
+    }
+
+    // --- Allocate the array ---
+    Body_cartesian *bodies =
+        (Body_cartesian*)calloc(num_bodies, sizeof(Body_cartesian));
+    if (!bodies) {
+        perror("calloc");
+        fclose(file);
+        return nullptr;
+    }
+
+    // --- Read each body line-by-line ---
+    int count = 0;
+    int lineno = 5;  // we've already consumed 5 header lines
+    while (count < num_bodies && fgets(line, sizeof(line), file)) {
+        ++lineno;
+        // skip empty or whitespace-only lines
+        char *p = line;
+        while (*p && isspace(*p)) ++p;
+        if (*p == '\0') continue;
+
+        double m, x, y, z, vx, vy, vz;
+        int got = sscanf(
+            line,
+            "%lf %lf %lf %lf %lf %lf %lf",
+            &m, &x, &y, &z, &vx, &vy, &vz
+        );
+
+        if (got != 7) {
+            fprintf(stderr,
+                "Error: malformed body line at %d (got %d of 7 fields):\n"
+                "  \"%s\"\n",
+                lineno, got, line);
+            free(bodies);
+            fclose(file);
+            return nullptr;
+        }
+
+        bodies[count].m = m;
+        bodies[count].x = x;
+        bodies[count].y = y;
+        bodies[count].z = z;
+        bodies[count].vx = vx;
+        bodies[count].vy = vy;
+        bodies[count].vz = vz;
+        ++count;
+    }
+
+    if (count != num_bodies) {
+        fprintf(stderr,
+            "Error: expected %d bodies, but only read %d lines\n",
+            num_bodies, count);
+        free(bodies);
+        fclose(file);
+        return nullptr;
+    }
+
+    fclose(file);
+    return bodies;
+}
+
+
+// Main vSim simulation function
+int run_vsim_simulation(const char *input_file, const char *output_final, const char *output_intermediate, int intermediate_freq, int max_bodies) {
+    SimulationParams params;
+    Body_cartesian *bodies = read_bodies_from_file_with_params(input_file, max_bodies, &params);
+    
+    if (!bodies) {
+        fprintf(stderr, "Failed to read bodies from file %s\n", input_file);
+        return -1;
+    }
+    
+    int num_bodies = (max_bodies > 0 && max_bodies < params.num_bodies) ? max_bodies : params.num_bodies;
+    
+    printf("Running vSim simulation with %d bodies for %d timesteps (dt=%.6f)\n", 
+           num_bodies, params.num_timesteps, params.dt);
+    
+    // Allocate force arrays
+    double *fr = (double*)calloc(num_bodies, sizeof(double));
+    double *fphi = (double*)calloc(num_bodies, sizeof(double));
+    double *ftheta = (double*)calloc(num_bodies, sizeof(double));
+    double *fx = (double*)calloc(num_bodies, sizeof(double));
+    double *fy = (double*)calloc(num_bodies, sizeof(double));
+    double *fz = (double*)calloc(num_bodies, sizeof(double));
+    
+    if (!fr || !fphi || !ftheta || !fx || !fy || !fz) {
+        fprintf(stderr, "Failed to allocate memory for forces\n");
+        free(bodies);
+        free(fr); free(fphi); free(ftheta);
+        free(fx); free(fy); free(fz);
+        return -1;
+    }
+    
+    // Write initial state if intermediate output is requested
+    if (output_intermediate) {
+        write_bodies_to_csv(output_intermediate, bodies, num_bodies, 0);
+    }
+    
+    // Main simulation loop
+    for (int t = 0; t < params.num_timesteps; t++) {
+        // Calculate forces using vSim
+        sim_function(bodies, num_bodies, fr, fphi, ftheta, fx, fy, fz);
+        
+        // Update body positions and velocities
+        update_bodies(bodies, num_bodies, fx, fy, fz, params.dt);
+        
+        // Write intermediate results if requested
+        if (output_intermediate && (t + 1) % intermediate_freq == 0) {
+            write_bodies_to_csv(output_intermediate, bodies, num_bodies, t + 1);
+        }
+        
+        // Clear force arrays for next iteration
+        memset(fr, 0, num_bodies * sizeof(double));
+        memset(fphi, 0, num_bodies * sizeof(double));
+        memset(ftheta, 0, num_bodies * sizeof(double));
+        memset(fx, 0, num_bodies * sizeof(double));
+        memset(fy, 0, num_bodies * sizeof(double));
+        memset(fz, 0, num_bodies * sizeof(double));
+        
+        if ((t + 1) % 100 == 0) {
+            printf("Completed timestep %d/%d\n", t + 1, params.num_timesteps);
+        }
+    }
+    
+    // Write final state
+    write_bodies_to_csv(output_final, bodies, num_bodies, params.num_timesteps);
+    
+    printf("Simulation completed. Final state written to %s\n", output_final);
+    if (output_intermediate) {
+        printf("Intermediate states written to %s\n", output_intermediate);
+    }
+    
+    // Cleanup
+    free(bodies);
+    free(fr); free(fphi); free(ftheta);
+    free(fx); free(fy); free(fz);
+    
+    return 0;
 }
 
 int main(int argc, const char **argv) {
@@ -391,6 +632,9 @@ int main(int argc, const char **argv) {
     int num_iterations = 1;
     const char *path = NULL;
     const char *implementation = NULL;
+    const char *output_final = NULL;
+    const char *output_intermediate = NULL;
+    int intermediate_freq = 1;
 
     int print_implementations = false;
 
@@ -404,6 +648,9 @@ int main(int argc, const char **argv) {
         OPT_INTEGER('n', "num_bodies", &num_bodies, "number of bodies in simulation", NULL, 0, 0),
         OPT_INTEGER(0, "iterations", &num_iterations, "number of iterations to run", NULL, 0, 0),
         OPT_GROUP("Output options"),
+        OPT_STRING(0, "output_final", &output_final, "output path for final simulation results", NULL, 0, 0),
+        OPT_STRING(0, "output_intermediate", &output_intermediate, "output path for intermediate simulation results", NULL, 0, 0),
+        OPT_INTEGER(0, "intermediate_freq", &intermediate_freq, "frequency for saving intermediate results", NULL, 0, 0),
         OPT_BOOLEAN(0, "print_implementations", &print_implementations, "print available implementations", NULL, 0, 0),
         OPT_END(),
     };
@@ -433,12 +680,29 @@ int main(int argc, const char **argv) {
         for (int i = 0; i < num_implementations; i++) {
             printf("- %s\n", names[i]);
         }
+        printf("- vSim (for full N-body simulation)\n");
         return 0;
     }
 
     #ifdef ENABLE_FLOP_COUNT
         printf("[INFO] Flops counting enabled: don't use for cycle counting\n");
     #endif
+
+    // Check if vSim implementation is requested
+    int use_vsim = 0;
+    if (implementation != NULL && strcmp(implementation, "vSim") == 0) {
+        use_vsim = 1;
+        
+        // For vSim, we need specific arguments
+        if (!path || !output_final) {
+            fprintf(stderr, "vSim implementation requires -f <file> and --output_final <path>\n");
+            return 1;
+        }
+        
+        // Run vSim simulation and exit
+        int ret = run_vsim_simulation(path, output_final, output_intermediate, intermediate_freq, num_bodies);
+        return ret;
+    }
 
     BarnesHutFunc bh_func = NULL;
     if (implementation == NULL) {
@@ -453,6 +717,11 @@ int main(int argc, const char **argv) {
         }
         if (bh_func == NULL) {
             fprintf(stderr, "Invalid implementation specified: %s\n", implementation);
+            printf("Available implementations:\n");
+            for (int i = 0; i < num_implementations; i++) {
+                printf("- %s\n", names[i]);
+            }
+            printf("- vSim (for full N-body simulation)\n");
             return 1;
         }
     }

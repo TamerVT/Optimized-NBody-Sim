@@ -5,7 +5,7 @@
 #include "body.h"
 
 #define THETA 0.5
-#define G     6.67408e-11           /* m³ kg⁻¹ s⁻²  */
+#define G     5e-7           /* m³ kg⁻¹ s⁻²  */
 #define PI    3.14159265358979323846 /* why not use M_PI ?*/
 
 PolarNode *new_pnode(void);
