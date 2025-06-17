@@ -22,6 +22,7 @@ extern "C" {
     #include "bh_v7.h"
     #include "bh_v9.h"
     #include "bh_v10.h"
+    #include "bh_v11.h"
     #include "flop_counter.h"
     #include "byte_counter.h"
     #include "brute_wrapper.h"
@@ -42,6 +43,7 @@ BarnesHutFunc functions[] = {
     &calculate_forces_v8,
     &calculate_forces_v9,
     &calculate_forces_v10,
+    &calculate_forces_v11,
     &brute_wrapper
 
 };
@@ -59,6 +61,7 @@ int num_implementations = ARRAY_SIZE(functions);
 // v8: v7 + BFS'ed tree + micro benchmark + C++
 // v9: v8 but scalar
 // v10: v8 + vectorized tree insert
+// v11: v10 + iterative traversal + floats instead of doubles + rsqrt instead of 1/sqrt
 const char *names[] = {
     "base",
     "v1",
@@ -71,6 +74,7 @@ const char *names[] = {
     "v8",
     "v9",
     "v10",
+    "v11",
     "exact_brute"
 };
 

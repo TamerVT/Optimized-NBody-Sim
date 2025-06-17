@@ -30,6 +30,7 @@ set(SOURCES
     bh_v8.cpp
     bh_v9.c
     bh_v10.c
+    bh_v11.c
     flop_counter.c
     byte_counter.c
     argparse/argparse.c
