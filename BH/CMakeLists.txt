@@ -31,6 +31,7 @@ set(SOURCES
     bh_v9.c
     bh_v10.c
     bh_v11.c
+    bh_flops_opt.c
     bh_vSim.c
     flop_counter.c
     byte_counter.c

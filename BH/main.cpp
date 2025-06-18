@@ -24,6 +24,7 @@ extern "C" {
     #include "bh_v9.h"
     #include "bh_v10.h"
     #include "bh_v11.h"
+    #include "bh_flops_opt.h"
     #include "bh_vSim.h"
     #include "flop_counter.h"
     #include "byte_counter.h"
@@ -46,6 +47,7 @@ BarnesHutFunc functions[] = {
     &calculate_forces_v9,
     &calculate_forces_v10,
     &calculate_forces_v11,
+    &calculate_forces_flops_opt,
     &brute_wrapper
 
 };
@@ -65,9 +67,10 @@ int num_implementations = ARRAY_SIZE(functions);
 // v9: v8 but scalar
 // v10: v8 + vectorized tree insert
 // v11: v10 + iterative traversal + floats instead of doubles + rsqrt instead of 1/sqrt
+// flops_opt: simplified trig functions + precomputed trig / boundary box
 const char *names[] = {
     "base",
-    "v1",
+    "v1", 
     "v2",
     "v3",
     "v4",
@@ -78,6 +81,7 @@ const char *names[] = {
     "v9",
     "v10",
     "v11",
+    "flops_opt",
     "exact_brute"
 };
 const char *vsim_name = "vSim";
