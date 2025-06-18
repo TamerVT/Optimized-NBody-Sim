@@ -11,6 +11,7 @@
 
 #ifdef __linux__
 #include <perfcpp/event_counter.h>
+#include <perfcpp/hardware_info.h>
 #endif
 
 // Define performance counter variables for a given counter name
@@ -40,11 +41,15 @@
     } catch (std::runtime_error& e) { \
         std::cerr << #name << " " << e.what() << std::endl; \
     } \
+    if (perf::HardwareInfo::is_intel()) {\
     try { \
         name##_counter.add("flops", perf::EventCounter::Schedule::Separate); \
     } catch (std::runtime_error& e) { \
         std::cerr << #name << " " << e.what() << std::endl; \
-    }
+    }\
+    } else { \
+        std::cerr << #name " Flops-counting by performance-counter currently only supported on Intel." << std::endl; \
+    } \
 
 
 #define PERF_START_LINUX_COUNTER(name) \
