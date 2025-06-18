@@ -15,6 +15,9 @@ option(ENABLE_FLOP_COUNTER "Enable FLOP counter builds" ON)
 option(ENABLE_PERFORMANCE_METRICS "Enable performance metrics" ON)
 option(ENABLE_MICRO_PERFORMANCE_METRICS "Enable micro performance metrics" OFF)
 option(ENABLE_ASSEMBLY_OUTPUT "Generate assembly output for specified files" OFF)
+option(ENABLE_PGO_GENERATE "Generate PGO profile data for MAX version" OFF)
+option(ENABLE_PGO_USE "Build PGO-optimized MAX version using existing profile data" OFF)
+set(PGO_PROFILE_PATH "" CACHE STRING "Path to merged PGO profile data file")
 
 # Common sources
 set(SOURCES
@@ -243,7 +246,70 @@ create_target(PolarBarnesHut_opt OPT NO ${ENABLE_PERFORMANCE_METRICS} ${ENABLE_M
 # MAX optimization level
 create_target(PolarBarnesHut_max MAX NO ${ENABLE_PERFORMANCE_METRICS} ${ENABLE_MICRO_PERFORMANCE_METRICS})
 
+# =============================================================================
+# PGO SUPPORT FOR CLANG (MAX VERSION ONLY)
+# =============================================================================
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    if(ENABLE_PGO_GENERATE)
+        # PGO MAX generation target
+        add_executable(PolarBarnesHut_max_pgo_gen ${SOURCES})
 
+        # Apply base and MAX optimization flags
+        target_compile_options(PolarBarnesHut_max_pgo_gen PRIVATE ${BASE_COMPILE_FLAGS} ${OPT_FLAGS_MAX})
+        target_link_options(PolarBarnesHut_max_pgo_gen PRIVATE ${BASE_LINK_FLAGS} ${LINK_FLAGS_MAX})
+
+        # Add PGO generation flags
+        target_compile_options(PolarBarnesHut_max_pgo_gen PRIVATE -fprofile-instr-generate)
+        target_link_options(PolarBarnesHut_max_pgo_gen PRIVATE -fprofile-instr-generate)
+
+        # Enable performance metrics (FLOP and micro perf disabled)
+        target_compile_definitions(PolarBarnesHut_max_pgo_gen PRIVATE PERFORMANCE_METRICS)
+
+        # Common settings
+        target_include_directories(PolarBarnesHut_max_pgo_gen PRIVATE ${PROJECT_SOURCE_DIR})
+        target_link_libraries(PolarBarnesHut_max_pgo_gen PRIVATE m)
+
+        # Linux-specific dependencies
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_dependencies(PolarBarnesHut_max_pgo_gen perf-cpp-external)
+            target_link_libraries(PolarBarnesHut_max_pgo_gen PRIVATE ${PERF_CPP_LIB})
+        endif()
+
+        message(STATUS "Created PGO generation target: PolarBarnesHut_max_pgo_gen")
+    endif()
+
+    if(ENABLE_PGO_USE)
+        # Validate that profile path is provided
+        if(NOT PGO_PROFILE_PATH OR NOT EXISTS ${PGO_PROFILE_PATH})
+            message(FATAL_ERROR "PGO_PROFILE_PATH must be set to an existing profile data file when ENABLE_PGO_USE=ON")
+        endif()
+
+        # PGO MAX optimized target
+        add_executable(PolarBarnesHut_max_pgo ${SOURCES})
+
+        # Apply base and MAX optimization flags
+        target_compile_options(PolarBarnesHut_max_pgo PRIVATE ${BASE_COMPILE_FLAGS} ${OPT_FLAGS_MAX})
+        target_link_options(PolarBarnesHut_max_pgo PRIVATE ${BASE_LINK_FLAGS} ${LINK_FLAGS_MAX})
+
+        # Add PGO use flags
+        target_compile_options(PolarBarnesHut_max_pgo PRIVATE -fprofile-instr-use=${PGO_PROFILE_PATH})
+
+        # Enable performance metrics (FLOP and micro perf disabled)
+        target_compile_definitions(PolarBarnesHut_max_pgo PRIVATE PERFORMANCE_METRICS)
+
+        # Common settings
+        target_include_directories(PolarBarnesHut_max_pgo PRIVATE ${PROJECT_SOURCE_DIR})
+        target_link_libraries(PolarBarnesHut_max_pgo PRIVATE m)
+
+        # Linux-specific dependencies
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_dependencies(PolarBarnesHut_max_pgo perf-cpp-external)
+            target_link_libraries(PolarBarnesHut_max_pgo PRIVATE ${PERF_CPP_LIB})
+        endif()
+
+        message(STATUS "Created PGO optimized target: PolarBarnesHut_max_pgo using profile: ${PGO_PROFILE_PATH}")
+    endif()
+endif()
 
 # =============================================================================
 # ASSEMBLY GENERATION (OPTIONAL)
@@ -313,6 +379,13 @@ message(STATUS "Compiler: ${CMAKE_CXX_COMPILER_ID}")
 message(STATUS "FLOP Counter: ${ENABLE_FLOP_COUNTER}")
 message(STATUS "Performance Metrics: ${ENABLE_PERFORMANCE_METRICS}")
 message(STATUS "Micro Performance Metrics: ${ENABLE_MICRO_PERFORMANCE_METRICS}")
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(STATUS "PGO Generate (MAX): ${ENABLE_PGO_GENERATE}")
+    message(STATUS "PGO Use (MAX): ${ENABLE_PGO_USE}")
+    if(ENABLE_PGO_USE)
+        message(STATUS "PGO Profile Path: ${PGO_PROFILE_PATH}")
+    endif()
+endif()
 message(STATUS "")
 message(STATUS "Created 3 targets:")
 if(ENABLE_FLOP_COUNTER)
@@ -323,6 +396,17 @@ endif()
 message(STATUS "  - PolarBarnesHut_base (no optimization, vectorization disabled)")
 message(STATUS "  - PolarBarnesHut_opt (-O3, vectorization disabled)")
 message(STATUS "  - PolarBarnesHut_max (-O3 -march=native, ...)")
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND (ENABLE_PGO_GENERATE OR ENABLE_PGO_USE))
+    message(STATUS "")
+    if(ENABLE_PGO_GENERATE)
+        message(STATUS "PGO Generation target:")
+        message(STATUS "  - PolarBarnesHut_max_pgo_gen")
+    endif()
+    if(ENABLE_PGO_USE)
+        message(STATUS "PGO Optimized target:")
+        message(STATUS "  - PolarBarnesHut_max_pgo")
+    endif()
+endif()
 message(STATUS "")
 if(ENABLE_ASSEMBLY_OUTPUT)
     message(STATUS "Assembly output enabled in: ${ASM_OUTPUT_DIR}")
