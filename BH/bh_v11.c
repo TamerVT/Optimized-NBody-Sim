@@ -49,7 +49,7 @@ typedef struct __attribute__((packed, aligned(32))) PolarNode_v11 {
     uint32_t body_index;
 } PolarNode_v11;
 
-void free_tree_v11(PolarNode_v11 *node) {
+static void free_tree_v11(PolarNode_v11 *node) {
     if (!node) return;
     for (int i = 0; i < 8; ++i) {
         if (node->child[i]) {
@@ -95,8 +95,8 @@ typedef struct {
 
 #define COMPUTE_SQRT(offset) \
     FLOP(2*8*1); \
-    const simde__m256 r_xy_angle_##offset = simde_mm256_sqrt_ps(r_xy_sq_angle_##offset); \
-    const simde__m256 r1_angle_##offset = simde_mm256_sqrt_ps(r1_sq_angle_##offset);
+    const simde__m256 r_xy_angle_##offset = simde_mm256_sqrt_ps(r_xy_sq_angle_##offset);
+    // const simde__m256 r1_angle_##offset = simde_mm256_sqrt_ps(r1_sq_angle_##offset);
 
 #define COMPUTE_INVERSE(offset) \
     FLOP(2*8*1); \
@@ -352,8 +352,8 @@ static void traverse_packed_linearized_iterative(const LinearizedTree *tree, int
     }
     simde__m256 initial_active_mask = simde_mm256_castsi256_ps(simde_mm256_load_si256((simde__m256i*)mask_elements_int));
 
-    // Iterative Traversal Logic 
-    #define STACK_CAPACITY 256 
+    // Iterative Traversal Logic
+    #define STACK_CAPACITY 256
     TraversalStackEntry stack[STACK_CAPACITY];
     int stack_top = 0;
 
@@ -417,7 +417,7 @@ static void traverse_packed_linearized_iterative(const LinearizedTree *tree, int
                 }
             }
         }
-    } 
+    }
 
     // Store final results
     simde_mm256_store_ps(&f_r[start_body_idx], f_r_vec);
@@ -466,7 +466,7 @@ static double compute_node_actual_size_from_bounds(double r_min_node, double r_m
 }
 
 
-PolarNode_v11 *new_pnode_v11(void)
+static PolarNode_v11 *new_pnode_v11(void)
 {
     char* p;
     p = aligned_calloc(32, sizeof(PolarNode_v11));
@@ -495,7 +495,7 @@ static void polar_insert_vectorized(PolarNode_v11 *root,  double xcomp, double y
 
         simde__m256d rthetaphi = simde_mm256_set_pd(0.0, phi, theta, r);
 
-        
+
 
         PolarNode_v11 *c = new_pnode_v11();
         simde__m256d cmp_res = simde_mm256_cmp_pd(rthetaphi, mid, SIMDE_CMP_LT_OQ);
@@ -506,7 +506,7 @@ static void polar_insert_vectorized(PolarNode_v11 *root,  double xcomp, double y
         simde_mm256_store_pd(&c->r_max, new_maxs);
 
 
-        
+
         c->com_xcomp = root->com_xcomp;
         c->com_ycomp = root->com_ycomp;
         c->com_zcomp = root->com_zcomp;
@@ -517,7 +517,7 @@ static void polar_insert_vectorized(PolarNode_v11 *root,  double xcomp, double y
 
         int oldq = 0;
 
-    
+
 
         if (r >= result[0]) { oldq += 4; }
 
@@ -527,7 +527,7 @@ static void polar_insert_vectorized(PolarNode_v11 *root,  double xcomp, double y
 
         root->child[oldq] = c;
         root->is_internal = true;
-        root->body_index = -1; 
+        root->body_index = -1;
     }
 
     // int q = quadrant_polar(root, body->x, body->y, body->z);
@@ -548,7 +548,7 @@ static void polar_insert_vectorized(PolarNode_v11 *root,  double xcomp, double y
     if (root->child[q] == NULL) {
         PolarNode_v11 *c = new_pnode_v11();
         simde__m256d cmp_res = simde_mm256_cmp_pd(rthetaphi, mid, SIMDE_CMP_LT_OQ);
-    
+
         simde__m256d new_mins = simde_mm256_blendv_pd(mid, min, cmp_res);
         simde__m256d new_maxs = simde_mm256_blendv_pd(max, mid, cmp_res);
         simde_mm256_store_pd(&c->r_min, new_mins);
@@ -678,7 +678,7 @@ void calculate_forces_v11(const Body_cartesian *bodies, int n_bodies, double *fr
     float *sin_theta_array = (float *)aligned_alloc(32, array_size_bytes);
     float *cos_theta_array = (float *)aligned_alloc(32, array_size_bytes);
 
-    
+
     const simde__m256 eps = simde_mm256_set1_ps(1e-9f);
     const simde__m256 one = simde_mm256_set1_ps(1.0f);
 
