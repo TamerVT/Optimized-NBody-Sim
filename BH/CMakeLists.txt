@@ -88,7 +88,7 @@ set(OPT_FLAGS_OPT -O3 -DNDEBUG)
 set(LINK_FLAGS_OPT)
 
 # MAX level: -O3 -march=native -funroll-loops
-set(OPT_FLAGS_MAX -O3 -DNDEBUG -funroll-loops -finline-functions)
+set(OPT_FLAGS_MAX -O3 -DNDEBUG -funroll-loops -finline-functions -ffp-contract=fast)
 set(LINK_FLAGS_MAX)
 
 # Architecture-specific native flags for MAX
