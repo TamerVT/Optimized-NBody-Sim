@@ -275,7 +275,7 @@ static void polar_force_packed_linearized(const LinearNode *node,
     if (node_mass_scalar == 0.0f) return;
 
     FLOP(1);
-    const simde__m256 G_node_mass_vec = simde_mm256_set1_ps((float)G * node_mass_scalar);
+    const simde__m256 G_node_mass_vec = simde_mm256_set1_ps((float)G_SIM * node_mass_scalar);
 
     const simde__m256 node_pos_x = simde_mm256_set1_ps(node->com_xcomp);
     const simde__m256 node_pos_y = simde_mm256_set1_ps(node->com_ycomp);
