@@ -24,6 +24,7 @@ extern "C" {
     #include "bh_v9.h"
     #include "bh_v10.h"
     #include "bh_v11.h"
+    #include "bh_v12.h"
     #include "bh_flops_opt.h"
     #include "bh_vSim.h"
     #include "flop_counter.h"
@@ -47,6 +48,7 @@ BarnesHutFunc functions[] = {
     &calculate_forces_v9,
     &calculate_forces_v10,
     &calculate_forces_v11,
+    &calculate_forces_v12, 
     &calculate_forces_flops_opt,
     &brute_wrapper
 
@@ -81,6 +83,7 @@ const char *names[] = {
     "v9",
     "v10",
     "v11",
+    "v12",
     "flops_opt",
     "exact_brute"
 };
