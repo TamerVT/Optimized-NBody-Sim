@@ -111,6 +111,16 @@ ax.tick_params(axis='y', length=0)
 ax.grid(axis='both', color='lightgray', linewidth=0.5, alpha=0.7, which="both")
 ax.set_axisbelow(True)
 
+# Format axes to avoid scientific notation and show decimals only when necessary
+def format_number(x, p):
+    if x == int(x):
+        return f'{int(x)}'
+    else:
+        return f'{x:.1f}'.rstrip('0').rstrip('.')
+
+ax.xaxis.set_major_formatter(mticker.FuncFormatter(format_number))
+ax.yaxis.set_major_formatter(mticker.FuncFormatter(format_number))
+
 # Legend
 ax.legend(loc='best', frameon=True)
 
