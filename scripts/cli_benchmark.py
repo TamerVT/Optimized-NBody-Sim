@@ -332,6 +332,36 @@ def extract_binary_suffix(binary_path: str) -> str:
     else:
         return 'base'
 
+def write_single_result_to_csv(result: BenchmarkResult, binary_path: str, csv_path: str, write_header: bool = False):
+    """Write a single benchmark result to CSV file"""
+    binary_suffix = extract_binary_suffix(binary_path)
+
+    with open(csv_path, 'a', newline='') as csvfile:
+        fieldnames = [
+            'binary_suffix', 'n_bodies', 'iterations', 'implementation',
+            'avg_cycles', 'std_cycles', 'avg_instructions', 'std_instructions',
+            'ipc', 'avg_flops'
+        ]
+        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+
+        # Write header if requested
+        if write_header:
+            writer.writeheader()
+
+        ipc = result.avg_instructions / result.avg_cycles if result.avg_cycles > 0 else 0
+        writer.writerow({
+            'binary_suffix': binary_suffix,
+            'n_bodies': result.n_bodies,
+            'iterations': result.iterations,
+            'implementation': result.implementation,
+            'avg_cycles': result.avg_cycles,
+            'std_cycles': result.std_cycles,
+            'avg_instructions': result.avg_instructions,
+            'std_instructions': result.std_instructions,
+            'ipc': ipc,
+            'avg_flops': result.avg_flops if result.avg_flops is not None else ''
+        })
+
 def write_results_to_csv(results: List[BenchmarkResult], binary_path: str, csv_path: str, overwrite: bool = False):
     """Write benchmark results to CSV file"""
     if not results:
@@ -406,6 +436,16 @@ def main():
         print(f"  Extra arguments: {' '.join(args.extra_args)}")
     print()
 
+    # Handle CSV file initialization
+    csv_needs_header = False
+    if args.csv:
+        if args.csv_overwrite or not os.path.exists(args.csv):
+            csv_needs_header = True
+            if args.csv_overwrite and os.path.exists(args.csv):
+                # Clear the file if overwriting
+                open(args.csv, 'w').close()
+        print(f"  Results will be written to: {args.csv}")
+
     total_runs = len(args.bodies) * len(args.implementations)
     current_run = 0
 
@@ -422,6 +462,13 @@ def main():
                 print(f"  Avg instructions: {format_number(result.avg_instructions)}")
                 if result.avg_flops:
                     print(f"  Avg FLOPs: {format_number(result.avg_flops)}")
+
+                # Write result to CSV immediately if requested
+                if args.csv:
+                    write_single_result_to_csv(result, args.binary, args.csv, csv_needs_header)
+                    if csv_needs_header:
+                        csv_needs_header = False  # Only write header once
+                    print(f"  Result written to {args.csv}")
             else:
                 print(f"  Failed to get results for {n_bodies} bodies with {impl}")
 
@@ -429,9 +476,9 @@ def main():
         print_results_table(results)
         print_implementation_summary(results)
 
-        # Write to CSV if requested
+        # Final summary message for CSV
         if args.csv:
-            write_results_to_csv(results, args.binary, args.csv, args.csv_overwrite)
+            print(f"\nAll results have been written to {args.csv}")
     else:
         print("No successful benchmark runs!")
         sys.exit(1)
