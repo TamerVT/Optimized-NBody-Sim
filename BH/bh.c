@@ -50,6 +50,7 @@ void force(double m1, double x1, double y1, double z1,
     double Fphi   = -Fx * sin_p1            + Fy * cos_p1;
     double Ftheta =  Fx * cos_t1 * cos_p1 + Fy * cos_t1 * sin_p1 - Fz * sin_t1;
 
+    BYTE(6 * sizeof(double));
     *fr     += Fr;
     *fphi   += Fphi;
     *ftheta += Ftheta;
@@ -105,6 +106,7 @@ PolarNode *new_pnode(void)
 
 void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, double m, int body_idx)
 {
+    BYTE(sizeof(PolarNode));
     FLOP(0);
     if (root->mass == 0.0) {                       /* empty cell → store body      */
         root->mass = m;
@@ -128,7 +130,7 @@ void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, dou
         int oldq = quadrant_polar(root, root->com_xcomp, root->com_ycomp, root->com_zcomp);
         double rmin, rmax, tmin, tmax, pmin, pmax;
         quad_polar_bbox(root, oldq, &rmin, &rmax, &tmin, &tmax, &pmin, &pmax);
-        BYTE(sizeof(PolarNode));
+        
         PolarNode *c = new_pnode();
         c->r_min = rmin; c->r_max = rmax;
         c->t_min = tmin; c->t_max = tmax;
@@ -142,7 +144,7 @@ void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, dou
     if (root->child[q] == NULL) {
         double rmin, rmax, tmin, tmax, pmin, pmax;
         quad_polar_bbox(root, q, &rmin, &rmax, &tmin, &tmax, &pmin, &pmax);
-        BYTE(sizeof(PolarNode));
+        
         PolarNode *c = new_pnode();
         c->r_min = rmin; c->r_max = rmax;
         c->t_min = tmin; c->t_max = tmax;
@@ -162,6 +164,7 @@ void polar_insert(PolarNode *root, double xcomp, double ycomp, double zcomp, dou
 void polar_force(PolarNode *n, double xcomp, double ycomp, double zcomp, double m,
                  double *fr, double *fphi, double *ftheta)
 {
+    BYTE(sizeof(PolarNode));
     FLOP(1);
     if (n->mass == 0.0) return;
     FLOP(6);
@@ -199,6 +202,7 @@ void polar_force(PolarNode *n, double xcomp, double ycomp, double zcomp, double 
                                      && n->child[5] == NULL
                                      && n->child[6] == NULL
                                      && n->child[7] == NULL)) {
+        BYTE(3 * sizeof(double));
         force(m, xcomp, ycomp, zcomp, n->mass, n->com_xcomp, n->com_ycomp, n->com_zcomp, fr, fphi, ftheta);
     } else {
         for (int i = 0; i < 8; ++i)
@@ -318,7 +322,6 @@ void free_tree(PolarNode *node) {
 }
 
 void calculate_forces(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
-    BYTE(sizeof(PolarNode));
     PolarNode *root = new_pnode();
     FLOP(2);
     root->r_min = 0.0; root->r_max = sqrt(3.0);
@@ -326,11 +329,13 @@ void calculate_forces(const Body_cartesian *bodies, int n_bodies, double *fr, do
     root->p_min = 0.0; root->p_max = PI;
 
     for (int i = 0; i < n_bodies; ++i) {
+        BYTE(sizeof(Body_cartesian));
         polar_insert(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m, i);
     }
 
     // calculate forces using the tree
     for (int i = 0; i < n_bodies; ++i) {
+        BYTE(sizeof(Body_cartesian) + (3 * sizeof(double)));
         polar_force(root, bodies[i].x, bodies[i].y, bodies[i].z, bodies[i].m, &fr[i], &fphi[i], &ftheta[i]);
     }
 

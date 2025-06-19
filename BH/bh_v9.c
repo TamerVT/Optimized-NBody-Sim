@@ -119,8 +119,6 @@ static uint32_t linearize_tree_bfs(PolarNode_v6 *root, LinearizedTree *linear_tr
 
     uint32_t total_nodes = count_nodes(root);
     uint32_t total_children = count_total_children(root);
-    BYTE(total_nodes * sizeof(LinearNode));
-    BYTE(total_children * sizeof(uint32_t));
 
     linear_tree->nodes = aligned_alloc(32, total_nodes * sizeof(LinearNode));
     linear_tree->child_indices = malloc(total_children * sizeof(uint32_t));
@@ -134,7 +132,6 @@ static uint32_t linearize_tree_bfs(PolarNode_v6 *root, LinearizedTree *linear_tr
     }
 
     typedef struct { PolarNode_v6 *orig; uint32_t linear_idx; } QueueEntry;
-    BYTE(total_nodes * sizeof(QueueEntry));
     QueueEntry *queue = malloc(total_nodes * sizeof(QueueEntry));
     uint32_t queue_head = 0, queue_tail = 0;
     uint32_t next_node_idx = 0;
@@ -225,7 +222,7 @@ static void polar_force_scalar(const LinearNode *node,
     const double force_y_cart = common_force_factor * dy;
     const double force_z_cart = common_force_factor * dz;
 
-    FLOP(2 + 2 + 2 + 2);
+    FLOP(12);
     const double Fxy_proj = force_y_cart * sin_phi + force_x_cart * cos_phi;
     const double force_r = Fxy_proj * sin_theta + force_z_cart * cos_theta;
     const double force_phi = force_y_cart * cos_phi - force_x_cart * sin_phi;
@@ -235,6 +232,7 @@ static void polar_force_scalar(const LinearNode *node,
     *f_r_accum += force_r;
     *f_phi_accum += force_phi;
     *f_theta_accum += force_theta;
+    BYTE(6 * sizeof(double));
 }
 
 // Optimized recursive traversal using linearized tree
@@ -248,6 +246,7 @@ static void recurse_scalar(const LinearizedTree *tree, uint32_t node_idx,
         return;
     }
 
+    BYTE(sizeof(LinearNode));
     const LinearNode *node = &tree->nodes[node_idx];
 
     // Fast MAC test using precomputed squared size
@@ -267,6 +266,7 @@ static void recurse_scalar(const LinearizedTree *tree, uint32_t node_idx,
                            sin_phi, cos_phi, sin_theta, cos_theta);
     } else {
         uint32_t child_start = node->child_start;
+        BYTE(node->child_count * sizeof(uint32_t));
         for (uint8_t i = 0; i < node->child_count; i++) {
             uint32_t child_idx = tree->child_indices[child_start + i];
             __builtin_prefetch(&tree->nodes[child_idx], 0, 3);
@@ -372,6 +372,7 @@ static double compute_node_actual_size_from_bounds(double r_min_node, double r_m
 
 static void polar_insert_v6(PolarNode_v6 *root, double xcomp, double ycomp, double zcomp, double m, int body_idx)
 {
+    BYTE(sizeof(PolarNode_v6));
     FLOP(1);
     if (root->mass == 0.0) {                       /* empty cell → store body      */
         root->mass = m;
@@ -398,7 +399,6 @@ static void polar_insert_v6(PolarNode_v6 *root, double xcomp, double ycomp, doub
         double rmin_old, rmax_old, tmin_old, tmax_old, pmin_old, pmax_old;
         quad_polar_bbox(root, oldq, &rmin_old, &rmax_old, &tmin_old, &tmax_old, &pmin_old, &pmax_old);
 
-        BYTE(sizeof(PolarNode_v6));
         PolarNode_v6 *c_old = new_pnode_v6();
         c_old->r_min = rmin_old; c_old->r_max = rmax_old;
         c_old->t_min = tmin_old; c_old->t_max = tmax_old;
@@ -416,7 +416,6 @@ static void polar_insert_v6(PolarNode_v6 *root, double xcomp, double ycomp, doub
         double rmin_new, rmax_new, tmin_new, tmax_new, pmin_new, pmax_new;
         quad_polar_bbox(root, q_new, &rmin_new, &rmax_new, &tmin_new, &tmax_new, &pmin_new, &pmax_new);
 
-        BYTE(sizeof(PolarNode_v6));
         PolarNode_v6 *c_new = new_pnode_v6();
         c_new->r_min = rmin_new; c_new->r_max = rmax_new;
         c_new->t_min = tmin_new; c_new->t_max = tmax_new;
@@ -436,6 +435,7 @@ static void polar_insert_v6(PolarNode_v6 *root, double xcomp, double ycomp, doub
     root->com_zcomp = (root->com_zcomp*root->mass + zcomp*m) / M;
     root->mass = M;
     root->body_index = body_idx;
+    BYTE(8 * sizeof(double));
 }
 
 // linearize tree by traversing with DFS
@@ -468,7 +468,6 @@ static int linearize_tree(PolarNode_v6 *node, double *x_array, double *y_array, 
 void calculate_forces_v9(const Body_cartesian *bodies, int n_bodies, double *fr, double *fphi, double *ftheta) {
 
     // Allocate root node
-    BYTE(sizeof(PolarNode_v6));
     PolarNode_v6 *root = new_pnode_v6();
 
     FLOP(13);
@@ -481,6 +480,7 @@ void calculate_forces_v9(const Body_cartesian *bodies, int n_bodies, double *fr,
 
     // build the tree
     for (int i = 0; i < n_bodies; ++i) {
+        BYTE(sizeof(Body_cartesian));
         #ifdef DEBUG
             // printf("Inserting body %d, x:%f, y:%f, z:%f\n", i, bodies[i].x, bodies[i].y, bodies[i].z);
         #endif
@@ -492,12 +492,10 @@ void calculate_forces_v9(const Body_cartesian *bodies, int n_bodies, double *fr,
     size_t array_size_elements = ((n_bodies + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE;
     size_t array_size_bytes = array_size_elements * sizeof(double);
 
-    BYTE(4*array_size_bytes);
     double *x_array = (double *)aligned_alloc(32, array_size_bytes);
     double *y_array = (double *)aligned_alloc(32, array_size_bytes);
     double *z_array = (double *)aligned_alloc(32, array_size_bytes);
     double *m_array = (double *)aligned_alloc(32, array_size_bytes);
-    BYTE(sizeof(int) * n_bodies);
     int *index_array = (int *)malloc(sizeof(int) * n_bodies);
 
     if (!x_array || !y_array || !z_array || !m_array || !index_array) {
@@ -522,7 +520,6 @@ void calculate_forces_v9(const Body_cartesian *bodies, int n_bodies, double *fr,
     #endif
 
     // Pre-calculate trigonometric factors for each particle
-    BYTE(array_size_bytes * 4);
     double *sin_phi_array = (double *)aligned_alloc(32, array_size_bytes);
     double *cos_phi_array = (double *)aligned_alloc(32, array_size_bytes);
     double *sin_theta_array = (double *)aligned_alloc(32, array_size_bytes);
@@ -531,11 +528,12 @@ void calculate_forces_v9(const Body_cartesian *bodies, int n_bodies, double *fr,
 
     const double eps = 1e-9;
     for (int i = 0; i < count; i++) {
+        BYTE(3 * sizeof(double));
         const double x = x_array[i];
         const double y = y_array[i];
         const double z = z_array[i];
 
-        FLOP(3);
+        FLOP(4);
         const double r_xy_sq_angle = x * x + y * y + eps;
         FLOP(2);
         const double r1_sq_angle = z * z + r_xy_sq_angle;
@@ -555,10 +553,10 @@ void calculate_forces_v9(const Body_cartesian *bodies, int n_bodies, double *fr,
         sin_phi_array[i] = y * inv_r_xy_angle;
         cos_theta_array[i] = z * inv_r1_angle;
         sin_theta_array[i] = r_xy_angle * inv_r1_angle;
+        BYTE(4 * sizeof(double));
     }
 
     // Temporary arrays for force calculation
-    BYTE(array_size_bytes * 3);
     double *temp_fr = (double *)aligned_calloc(32, array_size_bytes);
     double *temp_fphi = (double *)aligned_calloc(32, array_size_bytes);
     double *temp_ftheta = (double *)aligned_calloc(32, array_size_bytes);
@@ -571,6 +569,7 @@ void calculate_forces_v9(const Body_cartesian *bodies, int n_bodies, double *fr,
     free_tree_v6(root);
 
     for (int i = 0; i < count; i++) {
+        BYTE(8 * sizeof(double));
         recurse_scalar(&linear_tree, linear_tree.root_idx,
                        x_array[i], y_array[i], z_array[i], m_array[i],
                        &temp_fr[i], &temp_fphi[i], &temp_ftheta[i],
@@ -591,8 +590,10 @@ void calculate_forces_v9(const Body_cartesian *bodies, int n_bodies, double *fr,
 
     if (count > 0) {
         for (int i = 0; i < count; i++) {
+            BYTE(sizeof(int) + 3 * sizeof(double));
             int original_idx = index_array[i];
             if (original_idx >= 0 && original_idx < n_bodies) { // Bounds check
+                BYTE(3 * sizeof(double));
                 fr[original_idx] = temp_fr[i];
                 fphi[original_idx] = temp_fphi[i];
                 ftheta[original_idx] = temp_ftheta[i];

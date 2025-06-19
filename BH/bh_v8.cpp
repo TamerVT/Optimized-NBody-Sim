@@ -192,8 +192,6 @@ static uint32_t linearize_tree_bfs(PolarNode_v6 *root, LinearizedTree *linear_tr
 
     uint32_t total_nodes = count_nodes(root);
     uint32_t total_children = count_total_children(root);
-    BYTE(total_nodes * sizeof(LinearNode));
-    BYTE(total_children * sizeof(uint32_t));
 
     linear_tree->nodes = (LinearNode *)aligned_alloc(32, total_nodes * sizeof(LinearNode));
     linear_tree->child_indices = (uint32_t *)malloc(total_children * sizeof(uint32_t));
@@ -207,7 +205,6 @@ static uint32_t linearize_tree_bfs(PolarNode_v6 *root, LinearizedTree *linear_tr
     }
 
     typedef struct { PolarNode_v6 *orig; uint32_t linear_idx; } QueueEntry;
-    BYTE(total_nodes * sizeof(QueueEntry));
     QueueEntry *queue = (QueueEntry *)malloc(total_nodes * sizeof(QueueEntry));
     uint32_t queue_head = 0, queue_tail = 0;
     uint32_t next_node_idx = 0;
@@ -315,6 +312,8 @@ static void polar_force_packed_linearized(const LinearNode *node,
     const simde__m256d force_y_cart = simde_mm256_mul_pd(common_force_factor, dy);
     const simde__m256d force_z_cart = simde_mm256_mul_pd(common_force_factor, dz);
 
+    BYTE(3 * 4 * sizeof(double));
+
     FLOP(4* (4+8) );
     const simde__m256d Fxy_proj = simde_mm256_fmadd_pd(force_y_cart, sin_phi,
                                                        simde_mm256_mul_pd(force_x_cart, cos_phi));
@@ -329,6 +328,8 @@ static void polar_force_packed_linearized(const LinearNode *node,
     *f_r_accum = simde_mm256_blendv_pd(*f_r_accum, simde_mm256_add_pd(*f_r_accum, force_r), mask);
     *f_phi_accum = simde_mm256_blendv_pd(*f_phi_accum, simde_mm256_add_pd(*f_phi_accum, force_phi), mask);
     *f_theta_accum = simde_mm256_blendv_pd(*f_theta_accum, simde_mm256_add_pd(*f_theta_accum, force_theta), mask);
+
+    BYTE(3 * 4 * sizeof(double));
 
     #ifdef MICRO_PERFORMANCE_METRICS
     PERF_STOP(force_calculation_single);
@@ -349,6 +350,7 @@ static void recurse_linearized(const LinearizedTree *tree, uint32_t node_idx,
         return;
     }
 
+    BYTE(sizeof(LinearNode));
     const LinearNode *node = &tree->nodes[node_idx];
 
     // Fast MAC test using precomputed squared size
@@ -382,6 +384,7 @@ static void recurse_linearized(const LinearizedTree *tree, uint32_t node_idx,
 
             // prefetch children nodes
             uint32_t child_start = node->child_start;
+            BYTE(node->child_count * sizeof(uint32_t));
             for (uint8_t i = 0; i < node->child_count; i++) {
                 uint32_t child_idx = tree->child_indices[child_start + i];
                 __builtin_prefetch(&tree->nodes[child_idx], 0, 3);
@@ -403,6 +406,7 @@ static void traverse_packed_linearized(const LinearizedTree *tree, int start_bod
                                       double *sin_phi_array, double *cos_phi_array,
                                       double *sin_theta_array, double *cos_theta_array) {
     if (!tree || !tree->nodes) return;
+    BYTE(BLOCK_SIZE * sizeof(double) * (4 + 4 + 3));
 
     simde__m256d x = simde_mm256_load_pd(&x_array[start_body_idx]);
     simde__m256d y = simde_mm256_load_pd(&y_array[start_body_idx]);
@@ -432,6 +436,7 @@ static void traverse_packed_linearized(const LinearizedTree *tree, int start_bod
                       sin_phi_vec, cos_phi_vec, sin_theta_vec, cos_theta_vec);
 
     // Store accumulated forces back to the arrays
+    BYTE(BLOCK_SIZE * sizeof(double) * 3);
     simde_mm256_store_pd(&f_x[start_body_idx], f_x_vec);
     simde_mm256_store_pd(&f_y[start_body_idx], f_y_vec);
     simde_mm256_store_pd(&f_z[start_body_idx], f_z_vec);
@@ -553,7 +558,6 @@ static void polar_insert_v6(PolarNode_v6 *root, double xcomp, double ycomp, doub
         double rmin_old, rmax_old, tmin_old, tmax_old, pmin_old, pmax_old;
         quad_polar_bbox(root, oldq, &rmin_old, &rmax_old, &tmin_old, &tmax_old, &pmin_old, &pmax_old);
 
-        BYTE(sizeof(PolarNode_v6));
         PolarNode_v6 *c_old = new_pnode_v6();
         c_old->r_min = rmin_old; c_old->r_max = rmax_old;
         c_old->t_min = tmin_old; c_old->t_max = tmax_old;
@@ -571,7 +575,6 @@ static void polar_insert_v6(PolarNode_v6 *root, double xcomp, double ycomp, doub
         double rmin_new, rmax_new, tmin_new, tmax_new, pmin_new, pmax_new;
         quad_polar_bbox(root, q_new, &rmin_new, &rmax_new, &tmin_new, &tmax_new, &pmin_new, &pmax_new);
 
-        BYTE(sizeof(PolarNode_v6));
         PolarNode_v6 *c_new = new_pnode_v6();
         c_new->r_min = rmin_new; c_new->r_max = rmax_new;
         c_new->t_min = tmin_new; c_new->t_max = tmax_new;
@@ -591,6 +594,8 @@ static void polar_insert_v6(PolarNode_v6 *root, double xcomp, double ycomp, doub
     root->com_zcomp = (root->com_zcomp*root->mass + zcomp*m) / M;
     root->mass = M;
     root->body_index = body_idx;
+
+    BYTE(8* sizeof(double));
 }
 
 #if DEBUG
@@ -651,7 +656,6 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
     #endif
 
     // Allocate root node
-    BYTE(sizeof(PolarNode_v6));
     PolarNode_v6 *root = new_pnode_v6();
 
     FLOP(13);
@@ -671,7 +675,6 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
     double *y_array = (double *)aligned_alloc(32, array_size_bytes);
     double *z_array = (double *)aligned_alloc(32, array_size_bytes);
     double *m_array = (double *)aligned_alloc(32, array_size_bytes);
-    BYTE(sizeof(int) * n_bodies);
     int *index_array = (int *)malloc(sizeof(int) * n_bodies);
 
     if (!x_array || !y_array || !z_array || !m_array || !index_array) {
@@ -725,7 +728,6 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
     #endif
 
     // Pre-calculate trigonometric factors for each particle
-    BYTE(array_size_bytes * 4);
     double *sin_phi_array = (double *)aligned_alloc(32, array_size_bytes);
     double *cos_phi_array = (double *)aligned_alloc(32, array_size_bytes);
     double *sin_theta_array = (double *)aligned_alloc(32, array_size_bytes);
@@ -739,6 +741,7 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
 
     for (i = 0; i < limit_unrolled; i += BLOCK_SIZE*PRECOMPUTE_UNROLL_FACTOR) {
         // Load all vectors first to maximize memory bandwidth
+            BYTE( (3 * BLOCK_SIZE + 4 * BLOCK_SIZE) * sizeof(double) * PRECOMPUTE_UNROLL_FACTOR );
             #define X(offset) LOAD_VECTORS(offset)
             UNROLL_LIST
             #undef X
@@ -770,6 +773,7 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
     }
 
     for (; i < count; i+=BLOCK_SIZE){
+        BYTE( (3 * BLOCK_SIZE + 4 * BLOCK_SIZE) * sizeof(double) );
         LOAD_VECTORS(0)
         COMPUTE_R_SQUARED(0)
         COMPUTE_SQRT(0)
@@ -779,7 +783,6 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
     }
 
     // Temporary arrays for force calculation
-    BYTE(array_size_bytes * 3);
     double *temp_fr = (double *)aligned_calloc(32, array_size_bytes);
     double *temp_fphi = (double *)aligned_calloc(32, array_size_bytes);
     double *temp_ftheta = (double *)aligned_calloc(32, array_size_bytes);
@@ -819,8 +822,10 @@ void calculate_forces_v8(const Body_cartesian *bodies, int n_bodies, double *fr,
 
     if (count > 0) {
         for (int i = 0; i < count; i++) {
+            BYTE(3 * sizeof(double) + sizeof(int));
             int original_idx = index_array[i];
             if (original_idx >= 0 && original_idx < n_bodies) { // Bounds check
+                BYTE(3 * sizeof(double));
                 fr[original_idx] = temp_fr[i];
                 fphi[original_idx] = temp_fphi[i];
                 ftheta[original_idx] = temp_ftheta[i];
