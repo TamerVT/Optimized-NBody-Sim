@@ -29,6 +29,7 @@ class BenchmarkResult:
     std_cycles: float
     std_instructions: float
     avg_flops: Optional[float] = None
+    avg_bytes: Optional[float] = None
 
 class BenchmarkRunner:
     def __init__(self, binary_path: str, use_sudo: bool = True):
@@ -103,6 +104,7 @@ class BenchmarkRunner:
         cycles = []
         instructions = []
         avg_flops = None
+        avg_bytes = None
 
         # Parse individual cycle/instruction lines
         cycle_pattern = re.compile(r'Cycles:\s*(\d+),\s*Instructions:\s*(\d+)')
@@ -121,6 +123,14 @@ class BenchmarkRunner:
                 avg_flops = float(match.group(1))
                 break
 
+        # Parse average bytes line
+        bytes_pattern = re.compile(r'Average bytes over \d+ iterations:\s*([\d.]+)')
+        for line in relevant_lines:
+            match = bytes_pattern.search(line)
+            if match:
+                avg_bytes = float(match.group(1))
+                break
+
         if not cycles or len(cycles) != iterations:
             print(f"Warning: Expected {iterations} measurements, got {len(cycles)}")
             if not cycles:
@@ -136,7 +146,8 @@ class BenchmarkRunner:
             avg_instructions=statistics.mean(instructions),
             std_cycles=statistics.stdev(cycles) if len(cycles) > 1 else 0.0,
             std_instructions=statistics.stdev(instructions) if len(instructions) > 1 else 0.0,
-            avg_flops=avg_flops
+            avg_flops=avg_flops,
+            avg_bytes=avg_bytes
         )
 
 def format_number(num: float) -> str:
@@ -192,7 +203,7 @@ def print_results_table(results: List[BenchmarkResult]):
         print("-" * 110)
 
         # Table headers - added Speedup column
-        headers = ['Implementation', 'Avg Cycles', 'Cycle Δ%', 'Speedup', 'Avg Instructions', 'Instr Δ%', 'IPC', 'Avg FLOPs', 'Std Dev']
+        headers = ['Implementation', 'Avg Cycles', 'Cycle Δ%', 'Speedup', 'Avg Instructions', 'Instr Δ%', 'IPC', 'Avg FLOPs', 'Avg Bytes', 'Std Dev']
         col_widths = [max(len(h), 12) for h in headers]
 
         # Calculate column widths
@@ -209,6 +220,7 @@ def print_results_table(results: List[BenchmarkResult]):
                 "baseline",  # Will be calculated below
                 f"{ipc:.3f}",
                 format_number(result.avg_flops) if result.avg_flops else "N/A",
+                format_number(result.avg_bytes) if result.avg_bytes else "N/A",
                 f"{cv_cycles:.1f}%"
             ]
 
@@ -249,7 +261,8 @@ def print_results_table(results: List[BenchmarkResult]):
                 instr_change.ljust(col_widths[5]),
                 f"{ipc:.3f}".ljust(col_widths[6]),
                 (format_number(result.avg_flops) if result.avg_flops else "N/A").ljust(col_widths[7]),
-                f"{cv_cycles:.1f}%".ljust(col_widths[8])
+                (format_number(result.avg_bytes) if result.avg_bytes else "N/A").ljust(col_widths[8]),
+                f"{cv_cycles:.1f}%".ljust(col_widths[9])
             ]
             print(" | ".join(row_data))
 
@@ -328,7 +341,11 @@ def extract_binary_suffix(binary_path: str) -> str:
     # Split by underscore and take the last part, or use 'base' if no underscore
     parts = filename.split('_')
     if len(parts) > 1:
-        return parts[-1]
+        suffix = parts[-1]
+        # If suffix is 'flop', include the second to last suffix as well
+        if suffix == 'flop' and len(parts) > 2:
+            return f"{parts[-2]}_{suffix}"
+        return suffix
     else:
         return 'base'
 
@@ -340,7 +357,7 @@ def write_single_result_to_csv(result: BenchmarkResult, binary_path: str, csv_pa
         fieldnames = [
             'binary_suffix', 'n_bodies', 'iterations', 'implementation',
             'avg_cycles', 'std_cycles', 'avg_instructions', 'std_instructions',
-            'ipc', 'avg_flops'
+            'ipc', 'avg_flops', 'avg_bytes'
         ]
         writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
 
@@ -359,7 +376,8 @@ def write_single_result_to_csv(result: BenchmarkResult, binary_path: str, csv_pa
             'avg_instructions': result.avg_instructions,
             'std_instructions': result.std_instructions,
             'ipc': ipc,
-            'avg_flops': result.avg_flops if result.avg_flops is not None else ''
+            'avg_flops': result.avg_flops if result.avg_flops is not None else '',
+            'avg_bytes': result.avg_bytes if result.avg_bytes is not None else ''
         })
 
 def write_results_to_csv(results: List[BenchmarkResult], binary_path: str, csv_path: str, overwrite: bool = False):
@@ -378,7 +396,7 @@ def write_results_to_csv(results: List[BenchmarkResult], binary_path: str, csv_p
         fieldnames = [
             'binary_suffix', 'n_bodies', 'iterations', 'implementation',
             'avg_cycles', 'std_cycles', 'avg_instructions', 'std_instructions',
-            'ipc', 'avg_flops'
+            'ipc', 'avg_flops', 'avg_bytes'
         ]
         writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
 
@@ -397,7 +415,8 @@ def write_results_to_csv(results: List[BenchmarkResult], binary_path: str, csv_p
                 'avg_instructions': result.avg_instructions,
                 'std_instructions': result.std_instructions,
                 'ipc': ipc,
-                'avg_flops': result.avg_flops if result.avg_flops is not None else ''
+                'avg_flops': result.avg_flops if result.avg_flops is not None else '',
+                'avg_bytes': result.avg_bytes if result.avg_bytes is not None else ''
             })
 
     print(f"Results written to {csv_path}")

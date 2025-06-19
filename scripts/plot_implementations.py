@@ -16,7 +16,7 @@ MARKERS = ['o', 's', '^', 'D', 'v', 'P', 'H', 'X', 'd', 'p']
 
 # Configure which implementations to include in the plot
 # Set to None to include all implementations, or provide a list of implementation names
-INCLUDE_IMPLEMENTATIONS = ['base', 'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7','v8', 'v9', 'v10']
+INCLUDE_IMPLEMENTATIONS = ['base', 'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7','v8', 'v9',  "flops_opt"]
 CPU_NAME = "Apple M4 Pro"
 
 # Configure which binary suffix to process
