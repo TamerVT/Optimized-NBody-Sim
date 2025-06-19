@@ -16,11 +16,14 @@ MARKERS = ['o', 's', '^', 'D', 'v', 'P', 'H', 'X', 'd', 'p']
 
 # Configure which implementations to include in the plot
 # Set to None to include all implementations, or provide a list of implementation names
-INCLUDE_IMPLEMENTATIONS = ['base', 'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7','v8']
+INCLUDE_IMPLEMENTATIONS = ['base', 'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7','v8', 'v9', 'v10']
 CPU_NAME = "Apple M4 Pro"
 
+# Configure which binary suffix to process
+BINARY_SUFFIX = 'max'  # Specify the binary suffix to plot
+
 # Configure plot type: 'speedup' or 'flops_per_cycle'
-PLOT_TYPE = 'flops_per_cycle'  # Options: 'speedup', 'flops_per_cycle'
+PLOT_TYPE = 'speedup'  # Options: 'speedup', 'flops_per_cycle'
 
 def main():
     # get CSV file path from command-line
@@ -37,12 +40,20 @@ def main():
     df = pd.read_csv(csv_file)
 
     # Aggregate duplicate entries by taking mean
-    df_agg = df.groupby(['n_bodies', 'implementation'], as_index=False).agg({
+    df_agg = df.groupby(['n_bodies', 'implementation', 'binary_suffix'], as_index=False).agg({
         'avg_cycles': 'mean',
         'avg_instructions': 'mean'
     }).reset_index()
 
-    implementations = df_agg['implementation'].unique()
+    # Filter data for the specified binary suffix
+    if BINARY_SUFFIX not in df_agg['binary_suffix'].unique():
+        print(f"Error: Binary suffix '{BINARY_SUFFIX}' not found in data")
+        print(f"Available suffixes: {df_agg['binary_suffix'].unique()}")
+        sys.exit(1)
+
+    df_suffix = df_agg[df_agg['binary_suffix'] == BINARY_SUFFIX]
+    implementations = df_suffix['implementation'].unique()
+    print(f"Processing binary suffix: {BINARY_SUFFIX}")
 
     # Filter implementations if specified
     if INCLUDE_IMPLEMENTATIONS is not None:
@@ -63,7 +74,7 @@ def main():
         implementations = [impl for impl in implementations if impl in requested_impls]
 
         if not implementations:
-            print("Error: None of the specified implementations found in data")
+            print(f"Error: None of the specified implementations found for suffix {BINARY_SUFFIX}")
             sys.exit(1)
     else:
         # Find baseline implementation (prefer 'base', otherwise use first)
@@ -73,7 +84,7 @@ def main():
             baseline_impl = implementations[0]
 
     # Get unique body counts
-    body_counts = sorted(df_agg['n_bodies'].unique())
+    body_counts = sorted(df_suffix['n_bodies'].unique())
 
     if PLOT_TYPE == 'speedup':
         # Calculate speedup relative to baseline for each body count
@@ -81,8 +92,8 @@ def main():
 
         for n_bodies in body_counts:
             # Get baseline time for this body count
-            baseline_data = df_agg[(df_agg['n_bodies'] == n_bodies) &
-                                  (df_agg['implementation'] == baseline_impl)]
+            baseline_data = df_suffix[(df_suffix['n_bodies'] == n_bodies) &
+                                    (df_suffix['implementation'] == baseline_impl)]
             if len(baseline_data) == 0:
                 continue
 
@@ -93,8 +104,8 @@ def main():
                 if impl == baseline_impl:
                     continue  # Skip baseline in speedup plot
 
-                impl_data = df_agg[(df_agg['n_bodies'] == n_bodies) &
-                                  (df_agg['implementation'] == impl)]
+                impl_data = df_suffix[(df_suffix['n_bodies'] == n_bodies) &
+                                    (df_suffix['implementation'] == impl)]
                 if len(impl_data) == 0:
                     continue
 
@@ -108,8 +119,8 @@ def main():
 
         for n_bodies in body_counts:
             for impl in implementations:
-                impl_data = df_agg[(df_agg['n_bodies'] == n_bodies) &
-                                  (df_agg['implementation'] == impl)]
+                impl_data = df_suffix[(df_suffix['n_bodies'] == n_bodies) &
+                                    (df_suffix['implementation'] == impl)]
                 if len(impl_data) == 0:
                     continue
 
@@ -126,6 +137,10 @@ def main():
             impl_data_dict[impl] = {'sizes': [], 'values': []}
         impl_data_dict[impl]['sizes'].append(n_bodies)
         impl_data_dict[impl]['values'].append(value)
+
+    if len(impl_data_dict) == 0:
+        print(f"Error: No data to plot for suffix {BINARY_SUFFIX}")
+        sys.exit(1)
 
     if len(impl_data_dict) > len(COLORS):
         print(f"Error: can only plot up to {len(COLORS)} implementations at once")
@@ -146,13 +161,13 @@ def main():
     if PLOT_TYPE == 'speedup':
         # Add horizontal line at y=1 (no speedup)
         ax.axhline(y=1, color='gray', linestyle='--', alpha=0.7, zorder=1)
-        title = f'Implementation Speedup vs {baseline_impl} ({CPU_NAME})'
+        title = f'Implementation Speedup vs {baseline_impl} ({CPU_NAME}) - {BINARY_SUFFIX}'
         ylabel = '[speedup factor]'
-        filename_prefix = 'implementations_speedup'
+        filename_prefix = f'implementations_speedup_{BINARY_SUFFIX}'
     else:  # flops_per_cycle
-        title = f'Implementation FLOPs/Cycle ({CPU_NAME})'
+        title = f'Implementation FLOPs/Cycle ({CPU_NAME}) - {BINARY_SUFFIX}'
         ylabel = '[FLOPs per cycle]'
-        filename_prefix = 'implementations_flops_per_cycle'
+        filename_prefix = f'implementations_flops_per_cycle_{BINARY_SUFFIX}'
 
     # plot each implementation
     for idx, (impl, data) in enumerate(impl_data_dict.items()):
