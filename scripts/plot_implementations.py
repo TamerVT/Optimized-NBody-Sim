@@ -20,11 +20,11 @@ MARKERS = ['o', 's', '^', 'D', 'v', 'P', 'H', 'X', 'd', 'p']
 # - 'name': display name for the plot (optional, defaults to impl name)
 # - 'suffix': binary suffix for this implementation (optional, defaults to BINARY_SUFFIX)
 IMPLEMENTATION_CONFIG = [
-    {'impl': 'base', 'name': 'Baseline', 'suffix': 'opt'},
-    {'impl': 'v1', 'name': 'Blocked Traversal', 'suffix': 'max'},
+    # {'impl': 'v1', 'name': 'Blocked Traversal', 'suffix': 'max'},
     {'impl': 'v8', 'name': 'Best', 'suffix': 'max'},
     {'impl': 'v9', 'name': 'Best Scalar', 'suffix': 'opt'},
-    {'impl': 'flops_opt', 'name': 'FLOP reduction', 'suffix': 'opt'},
+    # {'impl': 'flops_opt', 'name': 'FLOP reduction', 'suffix': 'opt'},
+    {'impl': 'base', 'name': 'Baseline', 'suffix': 'opt'},
 ]
 
 # Set to None to include all configured implementations
@@ -329,8 +329,9 @@ def main():
 
     if PLOT_TYPE == 'speedup':
         # Add horizontal line at y=1 (no speedup)
-        ax.axhline(y=1, color='gray', linestyle='--', alpha=0.7, zorder=1)
         baseline_display = baseline_config.get('name', baseline_impl)
+        ax.axhline(y=1, color='gray', linestyle='--', alpha=0.7, zorder=1,
+                  label=f'{baseline_display}')
         title = f'Implementation Speedup vs {baseline_display} ({CPU_NAME})'
         ylabel = '[speedup factor]'
         filename_prefix = f'implementations_speedup'
@@ -340,7 +341,8 @@ def main():
         filename_prefix = f'implementations_flops_per_cycle'
     else:  # binary_comparison
         # Add horizontal line at y=1 (no speedup)
-        ax.axhline(y=1, color='gray', linestyle='--', alpha=0.7, zorder=1)
+        ax.axhline(y=1, color='gray', linestyle='--', alpha=0.7, zorder=1,
+                  label='base')
         if BINARY_COMPARISON_IMPLEMENTATION is not None:
             title = f'Binary Suffix Speedup vs base for {BINARY_COMPARISON_IMPLEMENTATION} ({CPU_NAME})'
         else:
@@ -396,7 +398,7 @@ def main():
     plot_dir = ensure_plot_dir()
     idx = 0
     while True:
-        out_png = plot_dir / f"{filename_prefix}_{idx:02d}.png"
+        out_png = plot_dir / f"{filename_prefix}_{idx:02d}.pdf"
         if not out_png.exists():
             break
         idx += 1
