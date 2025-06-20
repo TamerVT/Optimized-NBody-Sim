@@ -24,11 +24,15 @@ class BenchmarkResult:
     implementation: str
     cycles: List[int]
     instructions: List[int]
+    flops: List[int]
+    mem_transfers: List[int]
     avg_cycles: float
     avg_instructions: float
     std_cycles: float
     std_instructions: float
     avg_flops: Optional[float] = None
+    avg_mem_transfers: float
+
 
 class BenchmarkRunner:
     def __init__(self, binary_path: str, use_sudo: bool = True):
@@ -102,16 +106,21 @@ class BenchmarkRunner:
 
         cycles = []
         instructions = []
+        flops = []
+        mem_transfers = []
         avg_flops = None
 
         # Parse individual cycle/instruction lines
-        cycle_pattern = re.compile(r'Cycles:\s*(\d+),\s*Instructions:\s*(\d+)')
+        cycle_pattern = re.compile(r"Cycles:\s*(\d+),\s*Instructions:\s*(\d+),\s*Flops\s*\(Performance Counter\):\s*(\d+),\s*Memory Transfers:\s*(\d+)")
+        
 
         for line in relevant_lines:
             match = cycle_pattern.search(line)
             if match:
                 cycles.append(int(match.group(1)))
                 instructions.append(int(match.group(2)))
+                flops.append(int(match.group(3)))
+                mem_transfers.append(int(match.group(4)))
 
         # Parse average flops line
         flops_pattern = re.compile(r'Average flops over \d+ iterations:\s*([\d.]+)')
@@ -132,11 +141,14 @@ class BenchmarkRunner:
             implementation=implementation,
             cycles=cycles,
             instructions=instructions,
+            flops=flops,
+            mem_transfers=mem_transfers,
             avg_cycles=statistics.mean(cycles),
             avg_instructions=statistics.mean(instructions),
             std_cycles=statistics.stdev(cycles) if len(cycles) > 1 else 0.0,
             std_instructions=statistics.stdev(instructions) if len(instructions) > 1 else 0.0,
             avg_flops=avg_flops
+            avg_mem_transfers=statistics.mean(mem_transfers) if mem_transfers else -1
         )
 
 def format_number(num: float) -> str:
@@ -192,7 +204,7 @@ def print_results_table(results: List[BenchmarkResult]):
         print("-" * 110)
 
         # Table headers - added Speedup column
-        headers = ['Implementation', 'Avg Cycles', 'Cycle Δ%', 'Speedup', 'Avg Instructions', 'Instr Δ%', 'IPC', 'Avg FLOPs', 'Std Dev']
+        headers = ['Implementation', 'Avg Cycles', 'Cycle Δ%', 'Speedup', 'Avg Instructions', 'Instr Δ%', 'IPC', 'Avg FLOPs', 'Std Dev', 'Avg Mem Transfers']
         col_widths = [max(len(h), 12) for h in headers]
 
         # Calculate column widths
@@ -209,7 +221,8 @@ def print_results_table(results: List[BenchmarkResult]):
                 "baseline",  # Will be calculated below
                 f"{ipc:.3f}",
                 format_number(result.avg_flops) if result.avg_flops else "N/A",
-                f"{cv_cycles:.1f}%"
+                f"{cv_cycles:.1f}%",
+                format_number(result.avg_mem_transfers) if result.avg_mem_transfers >= 0 else "N/A"
             ]
 
             for i, data in enumerate(row_data):
@@ -340,7 +353,7 @@ def write_single_result_to_csv(result: BenchmarkResult, binary_path: str, csv_pa
         fieldnames = [
             'binary_suffix', 'n_bodies', 'iterations', 'implementation',
             'avg_cycles', 'std_cycles', 'avg_instructions', 'std_instructions',
-            'ipc', 'avg_flops'
+            'ipc', 'avg_flops', 'avg_mem_transfers'
         ]
         writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
 
@@ -359,7 +372,8 @@ def write_single_result_to_csv(result: BenchmarkResult, binary_path: str, csv_pa
             'avg_instructions': result.avg_instructions,
             'std_instructions': result.std_instructions,
             'ipc': ipc,
-            'avg_flops': result.avg_flops if result.avg_flops is not None else ''
+            'avg_flops': result.avg_flops if result.avg_flops is not None else '',
+            'avg_mem_transfers': result.avg_mem_transfers if result.avg_mem_transfers >= 0 else ''
         })
 
 def write_results_to_csv(results: List[BenchmarkResult], binary_path: str, csv_path: str, overwrite: bool = False):
