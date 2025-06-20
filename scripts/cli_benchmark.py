@@ -147,7 +147,7 @@ class BenchmarkRunner:
             avg_instructions=statistics.mean(instructions),
             std_cycles=statistics.stdev(cycles) if len(cycles) > 1 else 0.0,
             std_instructions=statistics.stdev(instructions) if len(instructions) > 1 else 0.0,
-            avg_flops=avg_flops
+            avg_flops=avg_flops,
             avg_mem_transfers=statistics.mean(mem_transfers) if mem_transfers else -1
         )
 
