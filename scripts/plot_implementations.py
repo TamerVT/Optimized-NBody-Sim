@@ -14,16 +14,29 @@ def ensure_plot_dir():
 COLORS = ['#b22222', '#1f77b4', '#2ca02c', '#ff7f0e', '#9467bd', '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf']
 MARKERS = ['o', 's', '^', 'D', 'v', 'P', 'H', 'X', 'd', 'p']
 
-# Configure which implementations to include in the plot
-# Set to None to include all implementations, or provide a list of implementation names
-INCLUDE_IMPLEMENTATIONS = ['base', 'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7','v8', 'v9', 'v10']
+# Configure implementations with custom names and binary suffixes
+# Each entry is a dictionary with:
+# - 'impl': the implementation name as it appears in the CSV
+# - 'name': display name for the plot (optional, defaults to impl name)
+# - 'suffix': binary suffix for this implementation (optional, defaults to BINARY_SUFFIX)
+IMPLEMENTATION_CONFIG = [
+    {'impl': 'base', 'name': 'Baseline', 'suffix': 'opt'},
+    {'impl': 'v1', 'name': 'Blocked Traversal', 'suffix': 'max'},
+    {'impl': 'v8', 'name': 'Best', 'suffix': 'max'},
+    {'impl': 'v9', 'name': 'Best Scalar', 'suffix': 'opt'},
+    {'impl': 'flops_opt', 'name': 'FLOP reduction', 'suffix': 'opt'},
+]
+
+# Set to None to include all configured implementations
+INCLUDE_IMPLEMENTATIONS = None
+
 CPU_NAME = "Apple M4 Pro"
 
-# Configure which binary suffix to process
-BINARY_SUFFIX = 'max'  # Specify the binary suffix to plot
+# Default binary suffix (used when not specified in IMPLEMENTATION_CONFIG)
+BINARY_SUFFIX = 'max'
 
 # Configure plot type: 'speedup', 'flops_per_cycle', or 'binary_comparison'
-PLOT_TYPE = 'binary_comparison'  # Options: 'speedup', 'flops_per_cycle', 'binary_comparison'
+PLOT_TYPE = 'speedup'  # Options: 'speedup', 'flops_per_cycle', 'binary_comparison'
 
 # For binary_comparison: specify single implementation to analyze (set to None to include all)
 BINARY_COMPARISON_IMPLEMENTATION = 'v10'  # Specify single implementation for binary comparison
@@ -48,6 +61,37 @@ def main():
         'avg_instructions': 'mean'
     })
 
+    # Process implementation configuration
+    impl_configs = []
+    if INCLUDE_IMPLEMENTATIONS is not None:
+        # Filter to only included implementations
+        included_set = set(INCLUDE_IMPLEMENTATIONS)
+        for config in IMPLEMENTATION_CONFIG:
+            if config['impl'] in included_set:
+                impl_configs.append(config)
+    else:
+        impl_configs = IMPLEMENTATION_CONFIG.copy()
+
+    # Validate that all configured implementations exist in data
+    available_impls = set(df_agg['implementation'].unique())
+    valid_configs = []
+    for config in impl_configs:
+        impl_name = config['impl']
+        suffix = config.get('suffix', BINARY_SUFFIX)
+
+        # Check if this implementation+suffix combination exists
+        impl_suffix_data = df_agg[(df_agg['implementation'] == impl_name) &
+                                  (df_agg['binary_suffix'] == suffix)]
+        if len(impl_suffix_data) > 0:
+            valid_configs.append(config)
+        else:
+            print(f"Warning: Implementation '{impl_name}' with suffix '{suffix}' not found in data")
+
+    impl_configs = valid_configs
+    if not impl_configs:
+        print("Error: No valid implementation configurations found")
+        sys.exit(1)
+
     if PLOT_TYPE == 'binary_comparison':
         # For binary comparison, we need all binary suffixes
         if 'base' not in df_agg['binary_suffix'].unique():
@@ -60,47 +104,38 @@ def main():
         print(f"Processing binary comparison with baseline 'base'")
         print(f"Available binary suffixes: {binary_suffixes}")
     else:
-        # Filter data for the specified binary suffix
-        if BINARY_SUFFIX not in df_agg['binary_suffix'].unique():
-            print(f"Error: Binary suffix '{BINARY_SUFFIX}' not found in data")
-            print(f"Available suffixes: {df_agg['binary_suffix'].unique()}")
+        # Get unique body counts from all configured implementation data
+        all_data_frames = []
+        for config in impl_configs:
+            impl_name = config['impl']
+            suffix = config.get('suffix', BINARY_SUFFIX)
+            impl_data = df_agg[(df_agg['implementation'] == impl_name) &
+                              (df_agg['binary_suffix'] == suffix)]
+            if len(impl_data) > 0:
+                all_data_frames.append(impl_data)
+
+        if not all_data_frames:
+            print("Error: No data found for configured implementations")
             sys.exit(1)
 
-        df_suffix = df_agg[df_agg['binary_suffix'] == BINARY_SUFFIX]
-        implementations = df_suffix['implementation'].unique()
-        print(f"Processing binary suffix: {BINARY_SUFFIX}")
+        df_combined = pd.concat(all_data_frames, ignore_index=True)
+        print(f"Processing {len(impl_configs)} configured implementations")
 
     if PLOT_TYPE != 'binary_comparison':
-        # Filter implementations if specified
-        if INCLUDE_IMPLEMENTATIONS is not None:
-            # Keep only specified implementations, but ensure baseline is included
-            available_impls = set(implementations)
-            requested_impls = set(INCLUDE_IMPLEMENTATIONS)
+        # Find baseline implementation (prefer 'base', otherwise use first configured)
+        baseline_config = None
+        for config in impl_configs:
+            if config['impl'] == 'base':
+                baseline_config = config
+                break
+        if baseline_config is None:
+            baseline_config = impl_configs[0]
 
-            # Find baseline implementation (prefer 'base', otherwise use first available)
-            if 'base' in available_impls:
-                baseline_impl = 'base'
-            else:
-                baseline_impl = implementations[0]
+        baseline_impl = baseline_config['impl']
+        baseline_suffix = baseline_config.get('suffix', BINARY_SUFFIX)
 
-            # Add baseline to requested implementations if not already there
-            requested_impls.add(baseline_impl)
-
-            # Filter to only requested implementations that exist in data
-            implementations = [impl for impl in implementations if impl in requested_impls]
-
-            if not implementations:
-                print(f"Error: None of the specified implementations found for suffix {BINARY_SUFFIX}")
-                sys.exit(1)
-        else:
-            # Find baseline implementation (prefer 'base', otherwise use first)
-            if 'base' in implementations:
-                baseline_impl = 'base'
-            else:
-                baseline_impl = implementations[0]
-
-        # Get unique body counts
-        body_counts = sorted(df_suffix['n_bodies'].unique())
+        # Get unique body counts from combined data
+        body_counts = sorted(df_combined['n_bodies'].unique())
     else:
         # For binary comparison, filter implementations if specified
         if BINARY_COMPARISON_IMPLEMENTATION is not None:
@@ -128,35 +163,46 @@ def main():
 
         for n_bodies in body_counts:
             # Get baseline time for this body count
-            baseline_data = df_suffix[(df_suffix['n_bodies'] == n_bodies) &
-                                    (df_suffix['implementation'] == baseline_impl)]
+            baseline_data = df_agg[(df_agg['n_bodies'] == n_bodies) &
+                                  (df_agg['implementation'] == baseline_impl) &
+                                  (df_agg['binary_suffix'] == baseline_suffix)]
             if len(baseline_data) == 0:
                 continue
 
             baseline_cycles = baseline_data['avg_cycles'].iloc[0]
 
-            # Calculate speedup for each implementation
-            for impl in implementations:
-                if impl == baseline_impl:
+            # Calculate speedup for each configured implementation
+            for config in impl_configs:
+                impl_name = config['impl']
+                display_name = config.get('name', impl_name)
+                suffix = config.get('suffix', BINARY_SUFFIX)
+
+                if impl_name == baseline_impl:
                     continue  # Skip baseline in speedup plot
 
-                impl_data = df_suffix[(df_suffix['n_bodies'] == n_bodies) &
-                                    (df_suffix['implementation'] == impl)]
+                impl_data = df_agg[(df_agg['n_bodies'] == n_bodies) &
+                                  (df_agg['implementation'] == impl_name) &
+                                  (df_agg['binary_suffix'] == suffix)]
                 if len(impl_data) == 0:
                     continue
 
                 impl_cycles = impl_data['avg_cycles'].iloc[0]
                 speedup = baseline_cycles / impl_cycles  # Speedup factor
-                plot_data.append((impl, n_bodies, speedup))
+                plot_data.append((display_name, n_bodies, speedup))
 
     elif PLOT_TYPE == 'flops_per_cycle':
-        # Calculate FLOPs per cycle for each implementation
+        # Calculate FLOPs per cycle for each configured implementation
         plot_data = []
 
         for n_bodies in body_counts:
-            for impl in implementations:
-                impl_data = df_suffix[(df_suffix['n_bodies'] == n_bodies) &
-                                    (df_suffix['implementation'] == impl)]
+            for config in impl_configs:
+                impl_name = config['impl']
+                display_name = config.get('name', impl_name)
+                suffix = config.get('suffix', BINARY_SUFFIX)
+
+                impl_data = df_agg[(df_agg['n_bodies'] == n_bodies) &
+                                  (df_agg['implementation'] == impl_name) &
+                                  (df_agg['binary_suffix'] == suffix)]
                 if len(impl_data) == 0:
                     continue
 
@@ -164,7 +210,7 @@ def main():
                 instructions = impl_data['avg_instructions'].iloc[0]
                 # Estimate FLOPs as instructions (rough approximation)
                 flops_per_cycle = instructions / cycles if cycles > 0 else 0
-                plot_data.append((impl, n_bodies, flops_per_cycle))
+                plot_data.append((display_name, n_bodies, flops_per_cycle))
 
     elif PLOT_TYPE == 'binary_comparison':
         # Calculate average speedup for each binary suffix relative to 'base'
@@ -284,13 +330,14 @@ def main():
     if PLOT_TYPE == 'speedup':
         # Add horizontal line at y=1 (no speedup)
         ax.axhline(y=1, color='gray', linestyle='--', alpha=0.7, zorder=1)
-        title = f'Implementation Speedup vs {baseline_impl} ({CPU_NAME}) - {BINARY_SUFFIX}'
+        baseline_display = baseline_config.get('name', baseline_impl)
+        title = f'Implementation Speedup vs {baseline_display} ({CPU_NAME})'
         ylabel = '[speedup factor]'
-        filename_prefix = f'implementations_speedup_{BINARY_SUFFIX}'
+        filename_prefix = f'implementations_speedup'
     elif PLOT_TYPE == 'flops_per_cycle':
-        title = f'Implementation FLOPs/Cycle ({CPU_NAME}) - {BINARY_SUFFIX}'
+        title = f'Implementation FLOPs/Cycle ({CPU_NAME})'
         ylabel = '[FLOPs per cycle]'
-        filename_prefix = f'implementations_flops_per_cycle_{BINARY_SUFFIX}'
+        filename_prefix = f'implementations_flops_per_cycle'
     else:  # binary_comparison
         # Add horizontal line at y=1 (no speedup)
         ax.axhline(y=1, color='gray', linestyle='--', alpha=0.7, zorder=1)
