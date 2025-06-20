@@ -42,7 +42,7 @@ static int global_COUNT_MEMORY_TRANSFERS = 0;
     name##_counters.add("FP_ARITH_INST_RETIRED.256B_PACKED_SINGLE", 0x5320c7);\
     name##_counters.add("FP_ARITH_INST_RETIRED.512B_PACKED_DOUBLE", 0x5340c7);\
     name##_counters.add("FP_ARITH_INST_RETIRED.512B_PACKED_SINGLE", 0x5380c7);\
-    name##_counters.add("OFFCORE_RESPONSE_1.L3_MISS_LOCAL",0x5301bb); \
+    name##_counters.add("OFFCORE_RESPONSE_0.L3_MISS_LOCAL",0x5301bb); \
     name##_counters.add("flops", "FP_ARITH_INST_RETIRED.SCALAR_DOUBLE+2*FP_ARITH_INST_RETIRED.128B_PACKED_DOUBLE+4*FP_ARITH_INST_RETIRED.256B_PACKED_DOUBLE"); \
     perf::EventCounter name##_counter = perf::EventCounter{ name##_counters, name##_config }; \
     try { \
