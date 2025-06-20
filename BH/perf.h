@@ -59,7 +59,7 @@ static int global_COUNT_MEMORY_TRANSFERS = 0;
             }\
         } else { \
             try { \
-                name##_counter.add("cache-misses", perf::EventCounter::Schedule::Separate); \
+                name##_counter.add("OFFCORE_RESPONSE_0.L3_MISS_LOCAL", perf::EventCounter::Schedule::Separate); \
             } catch (std::runtime_error& e) { \
                 std::cerr << #name << " " << e.what() << std::endl; \
             } \
@@ -90,7 +90,7 @@ static int global_COUNT_MEMORY_TRANSFERS = 0;
                 const auto cycles = result.get("cycles"); \
                 const auto instructions = result.get("instructions"); \
                 const auto flops = result.get("flops"); \
-                const auto memory_transfers = result.get("cache-misses"); \
+                const auto memory_transfers = result.get("OFFCORE_RESPONSE_0.L3_MISS_LOCAL"); \
                 if (flops) { \
                     name##_flops = flops.value(); \
                 } else { \
@@ -99,7 +99,7 @@ static int global_COUNT_MEMORY_TRANSFERS = 0;
                 if (memory_transfers) { \
                     name##_memory_transfers = memory_transfers.value(); \
                 } else { \
-                    std::cerr << #name " counter 'cache-misses' not available." << std::endl; \
+                    std::cerr << #name " counter 'OFFCORE_RESPONSE_0.L3_MISS_LOCAL' not available." << std::endl; \
                 } \
                 if (cycles && instructions) { \
                     name##_cycles = cycles.value(); \
