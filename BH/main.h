@@ -10,6 +10,7 @@ struct PerformanceMetrics {
     long cycles;
     long instructions;
     long flops; // not available on ARM
+    long memory_transfers; // not available on ARM
 };
 
 // Structure to hold simulation parameters from file

@@ -14,9 +14,17 @@
 #include <perfcpp/hardware_info.h>
 #endif
 
+#define COUNT_MEMORY_TRANSFERS
+
+#ifdef COUNT_MEMORY_TRANSFERS
+static int global_COUNT_MEMORY_TRANSFERS = 1;
+#else
+static int global_COUNT_MEMORY_TRANSFERS = 0;
+#endif
+
 // Define performance counter variables for a given counter name
 #define PERF_DEFINE_COUNTER(name) \
-    static long name##_cycles = 0, name##_instructions = 0, name##_flops = 0; \
+    static long name##_cycles = 0, name##_instructions = 0, name##_flops = 0, name##_memory_transfers = 0; \
     static bool name##_active = false;
 
 // Linux-specific macros, this shit is cursed af and highly dependent on hw
@@ -34,6 +42,7 @@
     name##_counters.add("FP_ARITH_INST_RETIRED.256B_PACKED_SINGLE", 0x5320c7);\
     name##_counters.add("FP_ARITH_INST_RETIRED.512B_PACKED_DOUBLE", 0x5340c7);\
     name##_counters.add("FP_ARITH_INST_RETIRED.512B_PACKED_SINGLE", 0x5380c7);\
+    name##_counters.add("OFFCORE_RESPONSE_1.L3_MISS_LOCAL",0x5301bb); \
     name##_counters.add("flops", "FP_ARITH_INST_RETIRED.SCALAR_DOUBLE+2*FP_ARITH_INST_RETIRED.128B_PACKED_DOUBLE+4*FP_ARITH_INST_RETIRED.256B_PACKED_DOUBLE"); \
     perf::EventCounter name##_counter = perf::EventCounter{ name##_counters, name##_config }; \
     try { \
@@ -42,11 +51,19 @@
         std::cerr << #name << " " << e.what() << std::endl; \
     } \
     if (perf::HardwareInfo::is_intel()) {\
-    try { \
-        name##_counter.add("flops", perf::EventCounter::Schedule::Separate); \
-    } catch (std::runtime_error& e) { \
-        std::cerr << #name << " " << e.what() << std::endl; \
-    }\
+        if (!global_COUNT_MEMORY_TRANSFERS) { \
+            try { \
+                name##_counter.add("flops", perf::EventCounter::Schedule::Separate); \
+            } catch (std::runtime_error& e) { \
+                std::cerr << #name << " " << e.what() << std::endl; \
+            }\
+        } else { \
+            try { \
+                name##_counter.add("OFFCORE_RESPONSE_1.L3_MISS_LOCAL", perf::EventCounter::Schedule::Separate); \
+            } catch (std::runtime_error& e) { \
+                std::cerr << #name << " " << e.what() << std::endl; \
+            } \
+        } \
     } else { \
         std::cerr << #name " Flops-counting by performance-counter currently only supported on Intel." << std::endl; \
     } \
@@ -73,10 +90,16 @@
                 const auto cycles = result.get("cycles"); \
                 const auto instructions = result.get("instructions"); \
                 const auto flops = result.get("flops"); \
+                const auto memory_transfers = result.get("OFFCORE_RESPONSE_1.L3_MISS_LOCAL"); \
                 if (flops) { \
                     name##_flops = flops.value(); \
                 } else { \
                     std::cerr << #name " counter 'flops' not available." << std::endl; \
+                } \
+                if (memory_transfers) { \
+                    name##_memory_transfers = memory_transfers.value(); \
+                } else { \
+                    std::cerr << #name " counter 'OFFCORE_RESPONSE_1.L3_MISS_LOCAL' not available." << std::endl; \
                 } \
                 if (cycles && instructions) { \
                     name##_cycles = cycles.value(); \
@@ -156,6 +179,7 @@
 #define PERF_GET_CYCLES(name) (name##_cycles)
 #define PERF_GET_INSTRUCTIONS(name) (name##_instructions)
 #define PERF_GET_FLOPS(name) (name##_flops)
+#define PERF_GET_MEMORY_TRANSFERS(name) (name##_memory_transfers)
 
 #else
 // Empty macros when performance metrics are disabled
