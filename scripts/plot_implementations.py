@@ -20,23 +20,27 @@ MARKERS = ['o', 's', '^', 'D', 'v', 'P', 'H', 'X', 'd', 'p']
 # - 'name': display name for the plot (optional, defaults to impl name)
 # - 'suffix': binary suffix for this implementation (optional, defaults to BINARY_SUFFIX)
 IMPLEMENTATION_CONFIG = [
-    # {'impl': 'v1', 'name': 'Blocked Traversal', 'suffix': 'max'},
-    {'impl': 'v8', 'name': 'Best', 'suffix': 'max'},
-    {'impl': 'v9', 'name': 'Best Scalar', 'suffix': 'opt'},
-    # {'impl': 'flops_opt', 'name': 'FLOP reduction', 'suffix': 'opt'},
-    {'impl': 'base', 'name': 'Baseline', 'suffix': 'opt'},
+    {'impl': 'v2', 'name': 'Blocked Traversal', 'suffix': 'opt_flop'},
+    # {'impl': 'v7', 'name': 'v7', 'suffix': 'max'},
+    # {'impl': 'v2', 'name': 'v2', 'suffix': 'max'},
+    # {'impl': 'v6', 'name': 'v6', 'suffix': 'opt'},
+    {'impl': 'v7', 'name': 'v7', 'suffix': 'opt_flop'},
+    {'impl': 'v8', 'name': 'Best', 'suffix': 'max_flop'},
+    {'impl': 'v9', 'name': 'Best Scalar', 'suffix': 'opt_flop'},
+    {'impl': 'flops_opt', 'name': 'FLOP reduction', 'suffix': 'opt_flop'},
+    # {'impl': 'base', 'name': 'Baseline', 'suffix': 'opt'},
 ]
 
 # Set to None to include all configured implementations
 INCLUDE_IMPLEMENTATIONS = None
 
-CPU_NAME = "Apple M4 Pro"
+CPU_NAME = "Intel i5 10500T"
 
 # Default binary suffix (used when not specified in IMPLEMENTATION_CONFIG)
 BINARY_SUFFIX = 'max'
 
 # Configure plot type: 'speedup', 'flops_per_cycle', or 'binary_comparison'
-PLOT_TYPE = 'speedup'  # Options: 'speedup', 'flops_per_cycle', 'binary_comparison'
+PLOT_TYPE = 'flops_per_cycle'  # Options: 'speedup', 'flops_per_cycle', 'binary_comparison'
 
 # For binary_comparison: specify single implementation to analyze (set to None to include all)
 BINARY_COMPARISON_IMPLEMENTATION = 'v10'  # Specify single implementation for binary comparison
@@ -58,7 +62,8 @@ def main():
     # Aggregate duplicate entries by taking mean
     df_agg = df.groupby(['n_bodies', 'implementation', 'binary_suffix'], as_index=False).agg({
         'avg_cycles': 'mean',
-        'avg_instructions': 'mean'
+        'avg_instructions': 'mean',
+        'avg_flops': 'mean'
     })
 
     # Process implementation configuration
@@ -209,7 +214,8 @@ def main():
                 cycles = impl_data['avg_cycles'].iloc[0]
                 instructions = impl_data['avg_instructions'].iloc[0]
                 # Estimate FLOPs as instructions (rough approximation)
-                flops_per_cycle = instructions / cycles if cycles > 0 else 0
+                flops = impl_data['avg_flops'].iloc[0] # This line now works correctly
+                flops_per_cycle = flops / cycles
                 plot_data.append((display_name, n_bodies, flops_per_cycle))
 
     elif PLOT_TYPE == 'binary_comparison':
