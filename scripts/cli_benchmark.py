@@ -65,7 +65,7 @@ class BenchmarkRunner:
 
         try:
             print(f"Running: {' '.join(cmd)}")
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=6000)
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=12000)
 
             if result.returncode != 0:
                 print(f"Error running benchmark: {result.stderr}")
