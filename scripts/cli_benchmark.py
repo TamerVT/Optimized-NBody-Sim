@@ -31,7 +31,7 @@ class BenchmarkResult:
     std_cycles: float
     std_instructions: float
     avg_flops: Optional[float] = None
-    avg_mem_transfers: float
+    avg_mem_transfers: Optional[float] = None
 
 
 class BenchmarkRunner:
@@ -148,7 +148,7 @@ class BenchmarkRunner:
             std_cycles=statistics.stdev(cycles) if len(cycles) > 1 else 0.0,
             std_instructions=statistics.stdev(instructions) if len(instructions) > 1 else 0.0,
             avg_flops=avg_flops,
-            avg_mem_transfers=statistics.mean(mem_transfers) if mem_transfers else -1
+            avg_mem_transfers=statistics.mean(mem_transfers) if mem_transfers else None
         )
 
 def format_number(num: float) -> str:
@@ -222,7 +222,7 @@ def print_results_table(results: List[BenchmarkResult]):
                 f"{ipc:.3f}",
                 format_number(result.avg_flops) if result.avg_flops else "N/A",
                 f"{cv_cycles:.1f}%",
-                format_number(result.avg_mem_transfers) if result.avg_mem_transfers >= 0 else "N/A"
+                format_number(result.avg_mem_transfers) if result.avg_mem_transfers else "N/A"
             ]
 
             for i, data in enumerate(row_data):
@@ -373,7 +373,7 @@ def write_single_result_to_csv(result: BenchmarkResult, binary_path: str, csv_pa
             'std_instructions': result.std_instructions,
             'ipc': ipc,
             'avg_flops': result.avg_flops if result.avg_flops is not None else '',
-            'avg_mem_transfers': result.avg_mem_transfers if result.avg_mem_transfers >= 0 else ''
+            'avg_mem_transfers': result.avg_mem_transfers if result.avg_mem_transfers else ''
         })
 
 def write_results_to_csv(results: List[BenchmarkResult], binary_path: str, csv_path: str, overwrite: bool = False):
