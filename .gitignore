@@ -69,3 +69,10 @@ plots/*.png
 # VSCode
 .vscode/
 
+# Build output and generated data
+BH/build*/
+BH/data/datasets_01/
+BH/data/intermediate_output.csv
+BH/data/final_output.csv
+__pycache__/
+*.pyc
