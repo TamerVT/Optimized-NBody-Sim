@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # output directory
-OUTDIR="/home/birjo/asl/team39/BH/data/datasets_01"
+OUTDIR="${1:-BH/data/datasets}"   # or pass another folder
 mkdir -p "${OUTDIR}"
 
 # layout‐specific flags
@@ -30,7 +30,7 @@ for layout in cube sphere shell clusters; do
   BASE="${layout}_${SIZE}"
 
   # raw in [-0.5,+0.5]^3
-  python nbody_initgen.py \
+  python3 "$(dirname "$0")/nbody_initgen.py" \
     "${SIZE}" "${layout}" \
     ${LAYOUT_FLAGS[$layout]} \
     ${MASS_FLAGS[$layout]} \

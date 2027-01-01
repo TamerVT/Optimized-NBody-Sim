@@ -300,7 +300,7 @@ void fill_space_cartesian(Body_cartesian *bodies, int num_bodies) {
     for (int i = 0; i < num_bodies; i++) {
         FLOP(4);
 
-        bodies[i].m = (double)rand() / 999999; // TODO: Implement a more realistic mass distribution
+        bodies[i].m = (double)rand() / 999999; // uniform random masses
         bodies[i].x = (double)rand() / RAND_MAX;
         bodies[i].y = (double)rand() / RAND_MAX;
         bodies[i].z = (double)rand() / RAND_MAX;

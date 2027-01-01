@@ -22,7 +22,7 @@ performance = np.minimum(peak_performance, peak_bandwidth * intensity)
 performance_vectorized = np.minimum(peak_performance_vector, peak_bandwidth * intensity)
 
 # CSV einlesen
-csv_file = Path(__file__).parent.parent / "plots" / "out_m4pro.csv"
+csv_file = Path(__file__).parent.parent / "results" / "out_m4pro.csv"
 data = defaultdict(list)
 implementations = set()
 

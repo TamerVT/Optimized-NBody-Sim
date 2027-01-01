@@ -3,7 +3,7 @@
 # dependencies = ["matplotlib>=3.8"]
 # ///
 """Speed-up chart for the README, drawn from the team's own benchmark files.
-  uv run scripts/plot_speedup.py            reads plots/out_*.csv, writes docs/speedup.png
+  uv run scripts/plot_speedup.py            reads results/out_*.csv, writes docs/speedup.png
 Speed-up = cycles of the baseline / cycles of the version, same machine, same compiler flags ("max"), 1,000,000 bodies."""
 import csv, sys
 from pathlib import Path
@@ -21,7 +21,7 @@ INK, MUTED, GRAY, BLUE = "#191919", "#666666", "#c4c8cc", "#257de0"
 plt.rcParams.update({"font.family": ["DejaVu Sans"], "font.size": 10})
 fig, axes = plt.subplots(1, 2, figsize=(9.6, 3.2), sharex=True, sharey=True, dpi=200)
 for ax, (name, title) in zip(axes, CPUS):
-    cycles = {r["implementation"]: float(r["avg_cycles"]) for r in csv.DictReader((root / "plots" / name).open()) if r["binary_suffix"] == "max" and r["n_bodies"] == "1000000"}
+    cycles = {r["implementation"]: float(r["avg_cycles"]) for r in csv.DictReader((root / "results" / name).open()) if r["binary_suffix"] == "max" and r["n_bodies"] == "1000000"}
     speed = [cycles["base"] / cycles[k] for k, _ in STEPS]
     y = range(len(STEPS) - 1, -1, -1)
     ax.barh(y, speed, height=0.62, color=[GRAY] * (len(STEPS) - 1) + [BLUE])
